@@ -12,6 +12,7 @@ import {
   writeRemoteIndex,
 } from './manifest.js';
 import { confirm } from './prompt.js';
+import { compilarLess, tieneLess } from './styles.js';
 
 // Sube solo los archivos que cambiaron desde la última sincronización.
 export async function uploadSite(cfg, folder, { yes = false } = {}) {
@@ -25,6 +26,19 @@ export async function uploadSite(cfg, folder, { yes = false } = {}) {
   if (cfg.buildCommand) {
     console.log(`Running build: ${cfg.buildCommand}`);
     execSync(cfg.buildCommand, { cwd: siteDir, stdio: 'inherit' });
+  }
+
+  // El CSS que sirve el servidor sale del LESS, asi que se compila antes de
+  // subir: lo que mandas es lo que armaste, no un compilado viejo. Si el LESS
+  // esta roto no se sube nada, para no dejar el sitio con un CSS a medias.
+  if (tieneLess(siteDir)) {
+    const r = await compilarLess(siteDir);
+    if (!r.ok) {
+      throw new Error(
+        `LESS failed, nothing was uploaded: ${r.donde ? r.donde + ': ' : ''}${r.error}`,
+      );
+    }
+    console.log(`LESS compiled: less/custom.less -> ${r.archivo} (${r.bytes} bytes)`);
   }
 
   const previous = readManifest(siteDir);

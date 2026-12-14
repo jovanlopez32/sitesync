@@ -157,9 +157,15 @@ Si el LESS tiene un error no se cae nada. Se queda el CSS anterior y el error sa
 
 Lo arreglas, guardas, y la barra se va sola.
 
-**El compilado no toca `styles/styles.css`.** Se escribe en `.sitesync-preview.css`, que es interno: no se sube, no cuenta como cambio del sitio y no se sirve por su nombre. Así `dev` no altera lo que un `upload` mandaría después; lo que subes son tus `.less`, igual que antes.
+**El compilado se escribe en `styles/styles.css`**, el mismo archivo que sirve el servidor. O sea que lo que armas en local es exactamente lo que se sube: `upload` lo manda junto con tus `.less`, sin que tengas que hacer nada aparte.
 
-El CSS que ves en local sale de los archivos de hoy, y el `styles.css` que está en el servidor se compiló hace tiempo con otra versión de la plataforma, así que no son idénticos: hay unas 560 reglas de VDP que están en el del servidor y no en el tuyo, y un puñado de reglas nuevas al revés. Para maquetar está bien; si necesitas que coincidan al byte, hay que recompilar del lado de la plataforma.
+`upload` también compila antes de subir, por si el último cambio lo hiciste sin tener `dev` abierto. Si el LESS está roto no sube nada:
+
+```
+LESS failed, nothing was uploaded: less\themes\fedtraining4\main.less:31: variable @no-existe is undefined
+```
+
+Ojo con una cosa: el `styles.css` que estaba en el servidor se compiló hace tiempo con otra versión de la plataforma, así que el tuyo no sale idéntico a ese. La primera vez que subes, el del servidor se reemplaza por el que compila tu máquina con las fuentes de hoy.
 
 **Los `#include` sí se resuelven.** En estos sitios el `<head>` no está en `index.asp` sino en `includes/stdHeaderStart.inc`, y ahí va el `<link>` del CSS. El servidor local arma la página siguiendo esos includes, así que los estilos cargan y la maqueta se ve como en el servidor. En la consola te dice cuántos armó:
 
@@ -321,4 +327,4 @@ sitesync/
 └── src/                  el código
 ```
 
-Dentro de cada sitio hay dos archivos de control que no se tocan a mano: `.sitesync-manifest.json` (qué había la última vez que sincronizaste, para saber qué subir) y `.sitesync-remote.json` (qué hay en el servidor, para saber qué bajar). Con `dev` aparece un tercero, `.sitesync-preview.css`, que es el LESS compilado para el navegador; tampoco se sube.
+Dentro de cada sitio hay dos archivos de control que no se tocan a mano: `.sitesync-manifest.json` (qué había la última vez que sincronizaste, para saber qué subir) y `.sitesync-remote.json` (qué hay en el servidor, para saber qué bajar). El `styles/styles.css` de cada sitio sí es un archivo normal: lo escribe la compilación del LESS y se sube como cualquier otro.

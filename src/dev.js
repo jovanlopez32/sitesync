@@ -8,7 +8,7 @@ import { siteDirFor, hint } from './config.js';
 import { INTERNAL_FILES, hashFile } from './manifest.js';
 import { renderAspPage } from './asp.js';
 import { proxyRequest, upstreamFor } from './proxy.js';
-import { compilarLess, tieneLess, archivoPreview, CSS_SERVIDO } from './styles.js';
+import { compilarLess, tieneLess, archivoCss } from './styles.js';
 
 // Archivos que se tratan como página: se mandan como HTML y se les inyecta
 // el script de recarga. OJO: el código de servidor (ASP, PHP) NO se ejecuta,
@@ -152,7 +152,7 @@ export async function startDev(
     const r = await compilarLess(siteDir);
     if (r.ok) {
       console.log(
-        `LESS compiled: less/custom.less -> ${r.bytes} bytes, ${r.imports} import(s), ${r.ms} ms`,
+        `LESS compiled: less/custom.less -> ${r.archivo}, ${r.bytes} bytes, ${r.imports} import(s), ${r.ms} ms`,
       );
     } else {
       console.log(`LESS failed: ${r.donde ? r.donde + ': ' : ''}${r.error}`);
@@ -226,15 +226,6 @@ export async function startDev(
       file = path.join(dir, encontrado ?? INDEX_FILES[0]);
     }
 
-    // El CSS que pide la pagina es el compilado. Mientras haya uno recien
-    // hecho, ese manda sobre el que venia del servidor.
-    if (conLess && urlPath === CSS_SERVIDO && fs.existsSync(archivoPreview(siteDir))) {
-      return reply
-        .type('text/css; charset=utf-8')
-        .header('cache-control', 'no-store')
-        .send(fs.createReadStream(archivoPreview(siteDir)));
-    }
-
     const ext = path.extname(file).toLowerCase();
     const esPagina = PAGE_EXT.includes(ext);
     const existe = fs.existsSync(file) && fs.statSync(file).isFile();
@@ -305,6 +296,11 @@ export async function startDev(
     ignored: (p) => p.split(/[\\/]/).some((seg) => cfg.ignore.includes(seg) || INTERNAL_FILES.includes(seg)),
   });
 
+  // OneDrive vuelve a tocar el archivo despues de sincronizarlo, asi que el
+  // mismo guardado llega dos veces. Se compara el contenido con el de la vez
+  // anterior y se ignora lo que no cambio de verdad.
+  const huellas = new Map();
+
   // Un solo guardado dispara mas de un evento (los editores y OneDrive escriben
   // en dos pasos) y compilar tarda mas de un segundo: se agrupan los avisos y
   // nunca corre mas de una compilacion a la vez.
@@ -317,7 +313,12 @@ export async function startDev(
     try {
       const r = await compilarLess(siteDir);
       if (r.ok) {
-        console.log(`[less] compiled in ${r.ms} ms (${r.bytes} bytes)`);
+        console.log(`[less] compiled in ${r.ms} ms -> ${r.archivo} (${r.bytes} bytes)`);
+        // El compilado es un archivo del sitio, asi que el vigilante tambien lo
+        // ve cambiar: se anota su huella aqui para no recargar dos veces.
+        try {
+          huellas.set(r.archivo, hashFile(archivoCss(siteDir)));
+        } catch {}
         broadcast({ type: 'css', file: rel });
       } else {
         const donde = r.donde ? `${r.donde}: ` : '';
@@ -340,11 +341,6 @@ export async function startDev(
     clearTimeout(temporizador);
     temporizador = setTimeout(() => compilarYAvisar(rel), 120);
   }
-
-  // OneDrive vuelve a tocar el archivo despues de sincronizarlo, asi que el
-  // mismo guardado llega dos veces. Se compara el contenido con el de la vez
-  // anterior y se ignora lo que no cambio de verdad.
-  const huellas = new Map();
 
   const onChange = (event) => async (file) => {
     const rel = path.relative(siteDir, file).split(path.sep).join('/');

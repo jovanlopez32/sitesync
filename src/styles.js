@@ -2,16 +2,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import less from 'less';
 import { platformDir } from './config.js';
-import { PREVIEW_CSS_NAME } from './manifest.js';
 
 // Lo que el navegador pide es el CSS compilado, no el LESS. Si nadie lo
 // regenera, guardar un .less no cambia nada en pantalla: por eso el hot reload
 // no agarraba los estilos.
 //
-// El resultado se escribe en un archivo interno, no en styles/styles.css, para
-// que dev no cambie lo que un upload mandaria despues.
+// El compilado es un archivo normal del sitio: se escribe en styles/styles.css,
+// que es el que sirve el servidor, asi que lo que armas en local es lo que sube.
 const ENTRADA = path.join('less', 'custom.less');
-export const CSS_SERVIDO = '/styles/styles.css';
+const SALIDA = path.join('styles', 'styles.css');
 
 export function entradaLess(siteDir) {
   return path.join(siteDir, ENTRADA);
@@ -21,8 +20,8 @@ export function tieneLess(siteDir) {
   return fs.existsSync(entradaLess(siteDir));
 }
 
-export function archivoPreview(siteDir) {
-  return path.join(siteDir, PREVIEW_CSS_NAME);
+export function archivoCss(siteDir) {
+  return path.join(siteDir, SALIDA);
 }
 
 // Compila y devuelve que paso. No lanza: un error de LESS no debe tumbar el
@@ -44,10 +43,13 @@ export async function compilarLess(siteDir) {
       math: 'always',
     });
 
-    fs.writeFileSync(archivoPreview(siteDir), salida.css);
+    const destino = archivoCss(siteDir);
+    fs.mkdirSync(path.dirname(destino), { recursive: true });
+    fs.writeFileSync(destino, salida.css);
     return {
       ok: true,
       bytes: Buffer.byteLength(salida.css),
+      archivo: SALIDA.split(path.sep).join('/'),
       imports: salida.imports.length,
       ms: Date.now() - empezo,
     };
