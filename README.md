@@ -45,10 +45,11 @@ one a brand-new site defaults to.
 | Command | What it does |
 |---|---|
 | `init <site>` | Downloads the site into `sites/<environment>/<site>`. If it is already there it stops and points at `pull`, so a download never silently overwrites your work. |
-| `dev <site>` | Serves the local copy (default `http://localhost:3000`), opens it in Chrome, and reloads the browser whenever you save a file. CSS changes reload only the stylesheet. |
+| `dev <site>` | Serves the local copy (default `http://localhost:3000`), opens it in Chrome, and reloads the browser whenever you save a file. Saving a `.less` recompiles `less/custom.less` and reloads only the stylesheets. Nothing is ever uploaded: towards the server `dev` is read-only. |
 | `upload <site>` | Uploads only the files that changed since the last sync. Uploading to `live` always asks for confirmation. |
 | `pull <site>` | Compares the site against the server, lists what changed there, and downloads it after a Y/n. `--check` only reports. |
-| `status [site]` | Lists the sites you have downloaded and how each environment is configured. |
+| `status [site]` | Lists the sites you have downloaded, whether the shared platform LESS is there, and how each environment is configured. |
+| `platform` | Downloads the platform LESS (`/src/less` on the live account) into `sites/_platform/less`, which `custom.less` imports. Run it once after installing; later runs only fetch what changed. |
 
 ## Installation
 
@@ -106,6 +107,8 @@ Without `npm link`, `node src/cli.js <command>` does exactly the same, but only 
 | `SITESYNC_DEFAULT_ENV` | Environment used for a site that is not downloaded yet (default `stage`) |
 | `SITESYNC_PREVIEW_URL`, `STAGE_PREVIEW_URL`, `LIVE_PREVIEW_URL` | Published site the preview falls back to; `{site}` is replaced with the site name (stage default: `https://{site}.clients.dealerspike.net`, live: none) |
 | `SITESYNC_ENDPOINTS_URL`, `STAGE_ENDPOINTS_URL`, `LIVE_ENDPOINTS_URL` | Site publishing the simulator endpoints that answer the backend-only blocks (default `https://fedtraining1.clients.dealerspike.net`) |
+| `SITESYNC_PLATFORM_ENV` | Environment the platform LESS is downloaded from (default `live`; stage has no `/src`) |
+| `SITESYNC_PLATFORM_REMOTE` | Remote folder holding the platform LESS (default `/src/less`) |
 | `SITESYNC_DEV_PORT` | Port for the local dev server (default `3000`) |
 | `SITESYNC_BUILD_COMMAND` | Optional command run before uploading, e.g. `npm run build` |
 | `SITESYNC_IGNORE` | Comma-separated names that are never downloaded, uploaded, or watched |
@@ -156,6 +159,9 @@ Around 118 authorities means the Windows store is not being read; a version belo
 ## Usage
 
 ```powershell
+# 0. Once, so the LESS can compile
+sitesync platform
+
 # 1. Download a site
 sitesync init fedtraining1
 
@@ -217,6 +223,7 @@ Only the files it actually downloads are re-recorded in the manifest, so a file 
 - **pull** lists the files the server changed, marks the ones you also edited locally, and downloads only what you accept. It re-records just those files, so pending local edits stay pending for `upload`.
 - **dev** answers the ASP calls that only a server could run with the simulator endpoints (`SITESYNC_ENDPOINTS_URL`): `txtRetriever("page","key")` with `snippet-html.asp`, `RenderFeatured(...)` with `inventory-json.asp` (rebuilding the carousel markup the server emits so the site's own CSS styles it), and `GetSlideShowResponsive("name")` with `slideshow-html.asp`. Relative paths inside a fragment are left alone when the data comes from the site being previewed, so local images win, and made absolute when it comes from another site, where those paths do not exist locally. It also injects the empty `.dvSIZECONTROL` and `.device-*` divs the platform measures the viewport with, which come from the undownloaded `/src` includes; without them the carousel builds slides of one card instead of four. Responses are cached for a minute and nothing is written to the local folder.
 - **dev** also falls back to the published site (`SITESYNC_PREVIEW_URL`) for anything the local folder cannot answer: the shared `/src` assets, CDN images, and the `*-json.asp` / `*-html.asp` endpoints, which need the database. A local file always wins, so your edits are what you see; an `.asp` requested by `fetch` is always proxied, because only the real server can run it. The request carries no cookies or session, just `Accept`.
+- **dev** compiles `less/custom.less` with Less 4 at startup and again on every `.less` save, then tells the browser to reload only its stylesheets, so the scroll position survives. The result goes to `.sitesync-preview.css` and is served as `/styles/styles.css`, which is what the page asks for; the site's own `styles/styles.css` is never written, so `upload` still sends only your `.less` files. The preview file is internal: it is not hashed, uploaded, served by name or watched. Compilation uses `math: 'always'`, because the platform divides with `/` outside parentheses and will not compile under Less 4's default. A compile error is reported in the console and in an overlay at the bottom of the page, and the previous CSS stays in place.
 - **dev** serves the local folder over HTTP and watches it for changes. A small script injected into each HTML page listens to a Server-Sent Events stream and reloads the page, or only the stylesheets when a `.css` file changes. Before sending a page it resolves the Classic ASP `<!--#include-->` directives (`file=` relative to the page, `virtual="/..."` relative to the site root) and strips `<% %>` blocks, because the `<head>` with the stylesheet links lives in an include, not in the page itself.
 - **upload** compares each local file's hash with the manifest and uploads only new or modified files. If `SITESYNC_BUILD_COMMAND` is set, it runs first. The manifest is updated after every upload, so an interrupted upload resumes where it stopped, and the remote index is refreshed for the uploaded files so the next `pull` does not report them as changed on the server.
 
@@ -235,6 +242,8 @@ sitesync/
 │   ├── asp.js        # resolves <!--#include--> and strips <% %> for the preview
 │   ├── proxy.js      # falls back to the published site for what is not local
 │   ├── shims.js      # answers backend-only ASP calls with the simulator endpoints
+│   ├── styles.js     # compiles less/custom.less for the preview
+│   ├── platform.js   # downloads the shared platform LESS
 │   ├── dev.js        # local server, live reload, file watcher (Fastify, chokidar)
 │   └── upload.js     # upload command
 ├── .env.example
@@ -247,6 +256,7 @@ sitesync/
 - **Includes under `/src` are not downloaded.** These sites include shared platform files such as `/src/includes/layout/globalHeadStart.inc`, which live at the server root next to `/WebSites` and `/stage`, not inside the site folder. `dev` reports each one it could not find and assembles the page without it. They cannot be fetched over HTTP either (IIS answers 404 for `.inc`), and the stage FTP account has no `/src` at all: only the live account does.
 - **The backend data is fedtraining1's.** The blocks that only the server can render are answered by the simulator endpoints on `fedtraining1`, so the featured inventory you see is its inventory, not the previewed site's: reference data for checking layout. Point `--endpoints` at a site that has the five endpoint files deployed to get its own.
 - **The page title is still missing**, along with any other text the platform builds with `/src` functions that have no endpoint behind them.
+- **The compiled CSS is not byte-identical to the server's.** The published `styles/styles.css` was built a while ago against an older platform: compiling today's sources gives about 560 fewer VDP rules and a handful of newer ones the published file lacks, and the old Google Fonts `@import` is gone. Good enough to lay out against, not a replacement for the platform's own build.
 - **No remote deletes.** Deleting a file locally does not remove it from the server, and a file deleted on the server stays in your local copy.
 - **Plain-text credentials.** The password in `.env` is stored unencrypted.
 - **Outdated detection relies on the server's dates.** If the server does not report a modification time, only the file size is compared, so a change that keeps the exact same size can go unnoticed. Use `--force` if you suspect that.

@@ -13,6 +13,7 @@ import {
   DEFAULT_ENVIRONMENT,
 } from './config.js';
 import { initSite, pullSite } from './sync.js';
+import { syncPlatform, platformEstado } from './platform.js';
 import { startDev } from './dev.js';
 import { uploadSite } from './upload.js';
 
@@ -124,6 +125,17 @@ conEntorno(
 );
 
 program
+  .command('platform')
+  .description("Download the platform's shared LESS, which custom.less imports to compile")
+  .option('-f, --force', 'download it again from zero')
+  .action((opts) =>
+    run(() => {
+      const cfg = loadConfig(loadConfig(DEFAULT_ENVIRONMENT).platformEnv);
+      return syncPlatform(cfg, { force: opts.force });
+    }),
+  );
+
+program
   .command('status')
   .description('List the sites you have downloaded and how each environment is configured')
   .argument('[site]', 'show just this site')
@@ -157,6 +169,13 @@ program
         console.log(`  ${env.padEnd(6)} ${sites[env].length ? sites[env].join(', ') : '(none)'}`);
       }
       if (total === 0) console.log('\nNothing downloaded yet. Run: sitesync init <site>');
+
+      const plat = platformEstado();
+      console.log(
+        plat.listo
+          ? `  _platform  ${plat.archivos} shared .less file(s), used to compile custom.less`
+          : '  _platform  not downloaded. Run: sitesync platform',
+      );
 
       console.log('\nEnvironments:');
       for (const env of ENVIRONMENT_NAMES) {

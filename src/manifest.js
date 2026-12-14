@@ -10,7 +10,11 @@ export const MANIFEST_NAME = '.sitesync-manifest.json';
 // Sirve para saber si el servidor tiene algo más nuevo que lo local.
 export const REMOTE_INDEX_NAME = '.sitesync-remote.json';
 
-export const INTERNAL_FILES = [MANIFEST_NAME, REMOTE_INDEX_NAME];
+// El CSS que dev compila para el preview. Es interno a proposito: no se
+// sirve directo, no se sube y no cuenta como cambio del sitio.
+export const PREVIEW_CSS_NAME = '.sitesync-preview.css';
+
+export const INTERNAL_FILES = [MANIFEST_NAME, REMOTE_INDEX_NAME, PREVIEW_CSS_NAME];
 
 export function hashFile(file) {
   return crypto.createHash('sha1').update(fs.readFileSync(file)).digest('hex');

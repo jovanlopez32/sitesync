@@ -1,6 +1,6 @@
 # sitesync — guía rápida
 
-Cuatro comandos, y **todos llevan el nombre del sitio**:
+Cuatro comandos, y **todos llevan el nombre del sitio**: (más `sitesync platform`, que se corre una vez al instalar)
 
 ```powershell
 sitesync init fedtraining3      # bajarlo
@@ -87,6 +87,23 @@ cd "C:\Users\jorge.linan\OneDrive - LeadVenture\Documents\sitesync\sitesync"; no
 npm unlink -g sitesync
 ```
 
+### El LESS de la plataforma
+
+Los estilos del sitio salen de `less/custom.less`, y ese archivo importa el core de la plataforma, que **no** está en la carpeta del sitio: vive una sola vez en el servidor. Hay que bajarlo una vez:
+
+```powershell
+sitesync platform
+```
+
+Son 272 archivos (2.1 MB) y quedan en `sites\_platform\less\`, fuera de cualquier sitio, así que nunca entran en un `upload`. Si vuelves a correrlo, solo baja lo que cambió:
+
+```
+Platform LESS: live/src/less -> ...\sites\_platform\less
+Up to date (272 file(s)).
+```
+
+Sin esto, `dev` no puede compilar y te lo dice al arrancar.
+
 ## 1. Bajar un sitio
 
 ```powershell
@@ -113,10 +130,36 @@ Levanta `http://localhost:3000` y **abre Chrome solo**. Guardas un archivo y el 
 
 Puedes tener dos sitios abiertos a la vez: el segundo `dev` ve el 3000 ocupado y se pasa al 3001.
 
+**`dev` no sube nada, nunca.** Hacia el servidor es de solo lectura: el FTP lo usan `init`, `pull` y `upload`, y `dev` ni siquiera importa ese módulo, así que no puede abrir una conexión. Lo único que sale a la red son peticiones GET al sitio publicado. Para que tus cambios lleguen al servidor hay que correr `upload` a mano.
+
 | Opción | Para qué |
 |---|---|
 | `-p 3005` | Usar otro puerto |
 | `--no-open` | No abrir el navegador |
+
+### Los estilos
+
+El navegador no pide tu LESS: pide `/styles/styles.css`, que es el **compilado**. Por eso guardar un `.less` no se veía en pantalla. Ahora `dev` compila `less/custom.less` al arrancar y otra vez cada vez que guardas cualquier `.less`, y recarga solo las hojas de estilo:
+
+```
+LESS compiled: less/custom.less -> 758185 bytes, 125 import(s), 974 ms
+[change] less/themes/fedtraining4/main.less
+[less] compiled in 1598 ms (758184 bytes)
+```
+
+No se recarga la página: el scroll y lo que tengas abierto se quedan donde están.
+
+Si el LESS tiene un error no se cae nada. Se queda el CSS anterior y el error sale en una barra abajo del navegador, con archivo y línea:
+
+```
+[less] less\themes\fedtraining4\main.less:31: variable @no-existe is undefined
+```
+
+Lo arreglas, guardas, y la barra se va sola.
+
+**El compilado no toca `styles/styles.css`.** Se escribe en `.sitesync-preview.css`, que es interno: no se sube, no cuenta como cambio del sitio y no se sirve por su nombre. Así `dev` no altera lo que un `upload` mandaría después; lo que subes son tus `.less`, igual que antes.
+
+El CSS que ves en local sale de los archivos de hoy, y el `styles.css` que está en el servidor se compiló hace tiempo con otra versión de la plataforma, así que no son idénticos: hay unas 560 reglas de VDP que están en el del servidor y no en el tuyo, y un puñado de reglas nuevas al revés. Para maquetar está bien; si necesitas que coincidan al byte, hay que recompilar del lado de la plataforma.
 
 **Los `#include` sí se resuelven.** En estos sitios el `<head>` no está en `index.asp` sino en `includes/stdHeaderStart.inc`, y ahí va el `<link>` del CSS. El servidor local arma la página siguiendo esos includes, así que los estilos cargan y la maqueta se ve como en el servidor. En la consola te dice cuántos armó:
 
@@ -230,9 +273,10 @@ sitesync status
 Sites downloaded in ...\sites
   live   (none)
   stage  fedtraining1, fedtraining2, fedtraining3
+  _platform  270 shared .less file(s), used to compile custom.less
 ```
 
-Y `sitesync status fedtraining3` te dice de qué entorno es y en qué carpeta local está.
+Y `sitesync status fedtraining3` te dice de qué entorno es y en qué carpeta local está. La línea `_platform` es el LESS compartido: si dice `not downloaded`, corre `sitesync platform`.
 
 ## stage y live
 
@@ -272,8 +316,9 @@ sitesync/
 ├── ca/ari-ca.pem         la CA interna, para que TLS no falle
 ├── sites/
 │   ├── stage/<sitio>/    copia local de stage
-│   └── live/<sitio>/     copia local de live
+│   ├── live/<sitio>/     copia local de live
+│   └── _platform/less/   el LESS compartido de la plataforma (sitesync platform)
 └── src/                  el código
 ```
 
-Dentro de cada sitio hay dos archivos de control que no se tocan a mano: `.sitesync-manifest.json` (qué había la última vez que sincronizaste, para saber qué subir) y `.sitesync-remote.json` (qué hay en el servidor, para saber qué bajar).
+Dentro de cada sitio hay dos archivos de control que no se tocan a mano: `.sitesync-manifest.json` (qué había la última vez que sincronizaste, para saber qué subir) y `.sitesync-remote.json` (qué hay en el servidor, para saber qué bajar). Con `dev` aparece un tercero, `.sitesync-preview.css`, que es el LESS compilado para el navegador; tampoco se sube.

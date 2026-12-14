@@ -5,9 +5,10 @@ import { spawn } from 'node:child_process';
 import Fastify from 'fastify';
 import { watch } from 'chokidar';
 import { siteDirFor, hint } from './config.js';
-import { INTERNAL_FILES } from './manifest.js';
+import { INTERNAL_FILES, hashFile } from './manifest.js';
 import { renderAspPage } from './asp.js';
 import { proxyRequest, upstreamFor } from './proxy.js';
+import { compilarLess, tieneLess, archivoPreview, CSS_SERVIDO } from './styles.js';
 
 // Archivos que se tratan como página: se mandan como HTML y se les inyecta
 // el script de recarga. OJO: el código de servidor (ASP, PHP) NO se ejecuta,
@@ -45,17 +46,41 @@ const MIME = {
 const CLIENT_SCRIPT = `(() => {
   const es = new EventSource('/__sitesync/events');
   es.onopen = () => console.log('[sitesync] connected');
+
+  const CAJA = '__sitesync_error';
+  function mostrarError(texto) {
+    let caja = document.getElementById(CAJA);
+    if (!caja) {
+      caja = document.createElement('pre');
+      caja.id = CAJA;
+      caja.style.cssText =
+        'position:fixed;z-index:2147483647;left:0;right:0;bottom:0;margin:0;padding:14px 18px;' +
+        'background:#2b0f12;color:#ffb4b4;font:13px/1.5 ui-monospace,Consolas,monospace;' +
+        'white-space:pre-wrap;border-top:3px solid #c0392b;max-height:45vh;overflow:auto';
+      document.body.appendChild(caja);
+    }
+    caja.textContent = texto;
+  }
+  function quitarError() {
+    document.getElementById(CAJA)?.remove();
+  }
+
   es.onmessage = (e) => {
     const msg = JSON.parse(e.data);
+    if (msg.type === 'error') {
+      mostrarError(msg.message);
+      return;
+    }
     if (msg.type === 'css') {
+      quitarError();
       document.querySelectorAll('link[rel="stylesheet"]').forEach((link) => {
         const url = new URL(link.href);
         url.searchParams.set('_sync', Date.now());
         link.href = url.toString();
       });
-    } else {
-      location.reload();
+      return;
     }
+    location.reload();
   };
 })();`;
 
@@ -122,6 +147,19 @@ export async function startDev(
   }
   console.log(`Site: ${cfg.envName}/${folder}   (${cfg.envLabel})`);
 
+  const conLess = tieneLess(siteDir);
+  if (conLess) {
+    const r = await compilarLess(siteDir);
+    if (r.ok) {
+      console.log(
+        `LESS compiled: less/custom.less -> ${r.bytes} bytes, ${r.imports} import(s), ${r.ms} ms`,
+      );
+    } else {
+      console.log(`LESS failed: ${r.donde ? r.donde + ': ' : ''}${r.error}`);
+      console.log("  Serving the site's styles.css as it is. Run: sitesync platform");
+    }
+  }
+
   const origen = proxy ? (upstream ?? upstreamFor(cfg, folder)).replace(/\/+$/, '') : '';
   const origenEndpoints = proxy ? (endpoints ?? cfg.endpointsUrl ?? '').replace(/\/+$/, '') : '';
 
@@ -186,6 +224,15 @@ export async function startDev(
       const dir = file;
       const encontrado = INDEX_FILES.find((name) => fs.existsSync(path.join(dir, name)));
       file = path.join(dir, encontrado ?? INDEX_FILES[0]);
+    }
+
+    // El CSS que pide la pagina es el compilado. Mientras haya uno recien
+    // hecho, ese manda sobre el que venia del servidor.
+    if (conLess && urlPath === CSS_SERVIDO && fs.existsSync(archivoPreview(siteDir))) {
+      return reply
+        .type('text/css; charset=utf-8')
+        .header('cache-control', 'no-store')
+        .send(fs.createReadStream(archivoPreview(siteDir)));
     }
 
     const ext = path.extname(file).toLowerCase();
@@ -258,9 +305,72 @@ export async function startDev(
     ignored: (p) => p.split(/[\\/]/).some((seg) => cfg.ignore.includes(seg) || INTERNAL_FILES.includes(seg)),
   });
 
-  const onChange = (event) => (file) => {
+  // Un solo guardado dispara mas de un evento (los editores y OneDrive escriben
+  // en dos pasos) y compilar tarda mas de un segundo: se agrupan los avisos y
+  // nunca corre mas de una compilacion a la vez.
+  let temporizador = null;
+  let compilando = false;
+  let pendiente = null;
+
+  async function compilarYAvisar(rel) {
+    compilando = true;
+    try {
+      const r = await compilarLess(siteDir);
+      if (r.ok) {
+        console.log(`[less] compiled in ${r.ms} ms (${r.bytes} bytes)`);
+        broadcast({ type: 'css', file: rel });
+      } else {
+        const donde = r.donde ? `${r.donde}: ` : '';
+        console.log(`[less] ${donde}${r.error}`);
+        broadcast({ type: 'error', message: `LESS error\n${donde}${r.error}` });
+      }
+    } finally {
+      compilando = false;
+      const siguiente = pendiente;
+      pendiente = null;
+      if (siguiente) await compilarYAvisar(siguiente);
+    }
+  }
+
+  function pedirCompilacion(rel) {
+    if (compilando) {
+      pendiente = rel;
+      return;
+    }
+    clearTimeout(temporizador);
+    temporizador = setTimeout(() => compilarYAvisar(rel), 120);
+  }
+
+  // OneDrive vuelve a tocar el archivo despues de sincronizarlo, asi que el
+  // mismo guardado llega dos veces. Se compara el contenido con el de la vez
+  // anterior y se ignora lo que no cambio de verdad.
+  const huellas = new Map();
+
+  const onChange = (event) => async (file) => {
     const rel = path.relative(siteDir, file).split(path.sep).join('/');
+
+    if (event === 'unlink') {
+      huellas.delete(rel);
+    } else {
+      let huella;
+      try {
+        huella = hashFile(file);
+      } catch {
+        return; // desaparecio mientras se leia
+      }
+      if (huellas.get(rel) === huella) return;
+      huellas.set(rel, huella);
+    }
+
     console.log(`[${event}] ${rel}`);
+
+    // Guardar un .less no cambia nada por si solo: hay que recompilar y
+    // recargar solo las hojas de estilo, para no perder el scroll.
+    if (conLess && rel.toLowerCase().endsWith('.less')) {
+      pedirCompilacion(rel);
+      return;
+    }
+
     const isCss = event === 'change' && rel.toLowerCase().endsWith('.css');
     broadcast({ type: isCss ? 'css' : 'reload', file: rel });
   };
@@ -275,6 +385,7 @@ export async function startDev(
 
   const shutdown = async () => {
     clearInterval(ping);
+    clearTimeout(temporizador);
     await watcher.close();
     await app.close();
     process.exit(0);
@@ -287,6 +398,7 @@ export async function startDev(
 
   const url = `http://localhost:${elegido}`;
   console.log(`Serving ${siteDir}`);
+  if (conLess) console.log('Styles come from less/custom.less, compiled on save');
   if (origen) console.log(`Anything not here is fetched from ${origen}`);
   if (origenEndpoints && origenEndpoints !== origen) {
     console.log(`Backend-only blocks come from ${origenEndpoints}`);

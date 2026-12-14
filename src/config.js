@@ -49,6 +49,10 @@ export const DEFAULT_ENVIRONMENT = 'stage';
 
 const GENERAL_DEFAULTS = {
   localRoot: 'sites',
+  // De donde sale el LESS compartido de la plataforma, y con que cuenta.
+  // Solo la de live lo tiene: en stage /src no existe.
+  platformEnv: 'live',
+  platformRemote: '/src/less',
   devPort: 3000,
   buildCommand: '',
   ignore: ['node_modules', '.git', '.DS_Store', 'Thumbs.db'],
@@ -141,6 +145,13 @@ export function loadConfig(envName) {
       legacy.endpointsUrl ??
       defaults.endpointsUrl ??
       '',
+    platformEnv: String(
+      pick(env, 'SITESYNC_PLATFORM_ENV') ?? legacy.platformEnv ?? GENERAL_DEFAULTS.platformEnv,
+    ).toLowerCase(),
+    platformRemote:
+      pick(env, 'SITESYNC_PLATFORM_REMOTE') ??
+      legacy.platformRemote ??
+      GENERAL_DEFAULTS.platformRemote,
     caFile: pick(env, `${prefix}_CA_FILE`, 'SITESYNC_CA_FILE') ?? legacy.caFile ?? '',
     rejectUnauthorized: toBool(
       pick(env, `${prefix}_REJECT_UNAUTHORIZED`, 'SITESYNC_REJECT_UNAUTHORIZED'),
@@ -180,6 +191,12 @@ export function sitesRoot() {
   const legacy = readLegacyConfig();
   const dir = pick(env, 'SITESYNC_LOCAL_ROOT') ?? legacy.localRoot ?? GENERAL_DEFAULTS.localRoot;
   return path.resolve(ROOT, dir);
+}
+
+// El LESS compartido no es de ningun sitio: vive al lado de sites/<entorno>.
+// Asi nunca entra en un upload, que solo recorre la carpeta del sitio.
+export function platformDir() {
+  return path.join(sitesRoot(), '_platform', 'less');
 }
 
 export function validateSiteName(name) {
