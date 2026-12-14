@@ -127,7 +127,32 @@ Puedes tener dos sitios abiertos a la vez: el segundo `dev` ve el 3000 ocupado y
 
 Los que faltan son los `/src/...`: viven en la raíz del servidor, no dentro de la carpeta del sitio, y no se bajan con ella. Son librerías de datos, así que la página se arma igual.
 
-**Lo que no hay es ASP.** El código `<% %>` no se ejecuta: se quita antes de mandar la página, para que no salga impreso ni rompa un `src="<%=...%>"`. Por eso no ves el título, ni el inventario, ni las promos, que salen de la base de datos. Para CSS, LESS, JS y maqueta es fiel; para el contenido, hay que verlo en el servidor.
+**Lo que no hay es ASP**, así que lo que no está en tu carpeta se le pide al sitio publicado. El código `<% %>` no se ejecuta (se quita antes de mandar la página, para que no salga impreso ni rompa un `src="<%=...%>"`), pero todo lo demás sí llega:
+
+```
+Anything not here is fetched from https://fedtraining1.clients.dealerspike.net
+[proxy] /src/js/stdlib.js -> 200 (40932 bytes)
+[proxy] /src/util/xxFeaturedSurveys.asp?amount=4 -> 200 (1024 bytes)
+```
+
+Lo que está en tu carpeta **siempre** se sirve de local: tus cambios mandan. Lo que no está (el `/src` de la plataforma, las imágenes del CDN, los endpoints `*-json.asp`) se trae del sitio real. Por eso ya funcionan jQuery, `DSP`, los testimonios y el calendario, con los mismos datos que el servidor.
+
+| Opción | Para qué |
+|---|---|
+| `--no-proxy` | No pedirle nada al sitio publicado |
+| `--upstream <url>` | Pedírselo a otro sitio |
+
+### Los bloques del CMS
+
+Los textos del CMS se piden con `<%=txtRetriever("landing","Content1")%>`, que tampoco se puede ejecutar. Pero el `snippet-html.asp` que hicieron en fedtraining1 devuelve justo ese fragmento, así que `dev` lo pide y lo pega en su lugar:
+
+```
+[page] index.asp  9 include(s) resolved, 11 not downloaded, 2 snippet(s) from the site
+```
+
+**Ojo:** esos cinco endpoints (`inventory-json.asp`, `testimonials-json.asp`, `events-json.asp`, `slideshow-html.asp`, `snippet-html.asp`) viven en la carpeta de cada sitio. Hoy solo están en fedtraining1, así que en otro sitio sale `2 snippet(s) unavailable` y el hueco se queda vacío. Para que funcionen ahí, hay que copiarlos a ese sitio y subirlos.
+
+**Lo que sigue faltando** es lo que ASP arma en el servidor y no tiene endpoint conectado: el inventario destacado y el slideshow. El título tampoco sale, porque viene de la base de datos.
 
 ## 3. Subir los cambios
 

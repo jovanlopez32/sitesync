@@ -18,6 +18,9 @@ export const ENVIRONMENTS = {
       protocol: 'ftps',
       port: 21,
       remoteRoot: '/WebSites',
+      // En live cada sitio tiene su propio dominio, asi que no hay plantilla
+      // que valga: si se quiere proxy, se pone LIVE_PREVIEW_URL en el .env.
+      previewUrl: '',
     },
   },
   stage: {
@@ -28,6 +31,8 @@ export const ENVIRONMENTS = {
       protocol: 'ftps',
       port: 21,
       remoteRoot: '/stage',
+      // Sitio publicado del que el preview toma lo que no puede resolver
+      previewUrl: 'https://{site}.clients.dealerspike.net',
     },
   },
 };
@@ -122,6 +127,11 @@ export function loadConfig(envName) {
     ),
     buildCommand:
       pick(env, 'SITESYNC_BUILD_COMMAND') ?? legacy.buildCommand ?? GENERAL_DEFAULTS.buildCommand,
+    previewUrl:
+      pick(env, `${prefix}_PREVIEW_URL`, 'SITESYNC_PREVIEW_URL') ??
+      legacy.previewUrl ??
+      defaults.previewUrl ??
+      '',
     caFile: pick(env, `${prefix}_CA_FILE`, 'SITESYNC_CA_FILE') ?? legacy.caFile ?? '',
     rejectUnauthorized: toBool(
       pick(env, `${prefix}_REJECT_UNAUTHORIZED`, 'SITESYNC_REJECT_UNAUTHORIZED'),

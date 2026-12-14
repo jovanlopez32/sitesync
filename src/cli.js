@@ -79,11 +79,18 @@ conEntorno(
     .description('Serve a site locally with live reload and open it in Chrome')
     .argument('<site>', 'site to serve, e.g. fedtraining3')
     .option('-p, --port <number>', 'port for the local server')
-    .option('--no-open', 'do not open the browser'),
+    .option('--no-open', 'do not open the browser')
+    .option('--no-proxy', 'do not fetch anything from the published site')
+    .option('--upstream <url>', 'published site to fetch from, instead of the default'),
 ).action((site, opts) =>
   run(() => {
     const resuelto = resolver(site, opts);
-    return startDev(resuelto.cfg, resuelto.site, { open: opts.open, port: opts.port });
+    return startDev(resuelto.cfg, resuelto.site, {
+      open: opts.open,
+      port: opts.port,
+      proxy: opts.proxy,
+      upstream: opts.upstream,
+    });
   }),
 );
 

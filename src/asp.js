@@ -55,6 +55,42 @@ function resolver(file, siteDir, informe, depth, pila) {
   });
 }
 
+// Los bloques de texto del CMS se piden con txtRetriever("pagina","clave"), que
+// aqui no se puede ejecutar. El sitio publica snippet-html.asp justo para eso:
+// devuelve ese mismo fragmento ya armado, asi que se pide y se pega en su lugar.
+const TXT_RETRIEVER_RE = /<%\s*=\s*txtRetriever\s*\(\s*"([^"]*)"\s*,\s*"([^"]*)"\s*\)\s*%>/gi;
+
+async function rellenarSnippets(html, fetchSnippet, informe) {
+  if (!fetchSnippet) return html;
+
+  const pedidos = [];
+  html.replace(TXT_RETRIEVER_RE, (match, page, key) => {
+    pedidos.push({ page, key });
+    return match;
+  });
+  if (pedidos.length === 0) return html;
+
+  const traidos = await Promise.all(
+    pedidos.map(({ page, key }) =>
+      Promise.resolve(fetchSnippet(new URLSearchParams({ page, key }).toString())).catch(() => null),
+    ),
+  );
+
+  let i = 0;
+  // Si alguno no llega, se deja la llamada tal cual y la quita quitarAsp():
+  // mejor un hueco que una pagina a medio armar.
+  return html.replace(TXT_RETRIEVER_RE, (match, page, key) => {
+    const fragmento = traidos[i];
+    i += 1;
+    if (fragmento == null) {
+      informe.snippetsFallidos.push(`${page}/${key}`);
+      return match;
+    }
+    informe.snippets.push(`${page}/${key}`);
+    return fragmento;
+  });
+}
+
 // El codigo ASP no se ejecuta aqui. Dejarlo tal cual lo imprime en la pagina
 // y rompe atributos: src="<%=TXT_DEALERSHIP_LOGO%>" termina en un 400.
 function quitarAsp(html) {
@@ -64,8 +100,9 @@ function quitarAsp(html) {
 }
 
 // Devuelve el HTML ya armado, mas que se resolvio y que falto.
-export function renderAspPage(file, siteDir) {
-  const informe = { resueltos: [], faltantes: [] };
-  const html = resolver(file, siteDir, informe, 0, [file]);
-  return { html: quitarAsp(html), ...informe };
+export async function renderAspPage(file, siteDir, { fetchSnippet } = {}) {
+  const informe = { resueltos: [], faltantes: [], snippets: [], snippetsFallidos: [] };
+  const armado = resolver(file, siteDir, informe, 0, [file]);
+  const conSnippets = await rellenarSnippets(armado, fetchSnippet, informe);
+  return { html: quitarAsp(conSnippets), ...informe };
 }

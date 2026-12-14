@@ -7,6 +7,7 @@ import { watch } from 'chokidar';
 import { siteDirFor, hint } from './config.js';
 import { INTERNAL_FILES } from './manifest.js';
 import { renderAspPage } from './asp.js';
+import { proxyRequest, upstreamFor } from './proxy.js';
 
 // Archivos que se tratan como página: se mandan como HTML y se les inyecta
 // el script de recarga. OJO: el código de servidor (ASP, PHP) NO se ejecuta,
@@ -110,18 +111,43 @@ async function elegirPuerto(desde) {
   throw new Error(`Ports ${desde}-${desde + 9} are all busy. Free one or pass --port.`);
 }
 
-export async function startDev(cfg, folder, { open = true, port } = {}) {
+export async function startDev(cfg, folder, { open = true, port, proxy = true, upstream } = {}) {
   const siteDir = siteDirFor(cfg, folder);
   if (!fs.existsSync(siteDir)) {
     throw new Error(`${folder} is not downloaded yet. Run: ${hint(cfg, 'init', folder)}`);
   }
   console.log(`Site: ${cfg.envName}/${folder}   (${cfg.envLabel})`);
 
+  const origen = proxy ? (upstream ?? upstreamFor(cfg, folder)).replace(/\/+$/, '') : '';
+
   const app = Fastify({ logger: false });
   const clients = new Set();
   // Los includes que no se bajaron con el sitio se avisan una sola vez,
   // no en cada recarga.
   const avisados = new Set();
+
+  // Los fragmentos del CMS se guardan un minuto, igual que el cache del propio
+  // endpoint, para no pedirlos en cada recarga mientras editas el CSS.
+  const snippets = new Map();
+  const SNIPPET_TTL_MS = 60000;
+
+  async function traerSnippet(query) {
+    if (!origen) return null;
+    const url = `${origen}/snippet-html.asp?${query}`;
+    const guardado = snippets.get(url);
+    if (guardado && Date.now() - guardado.at < SNIPPET_TTL_MS) return guardado.html;
+    try {
+      const res = await fetch(url, {
+        headers: { accept: 'text/html', 'user-agent': 'sitesync-dev' },
+      });
+      if (!res.ok) return null;
+      const html = await res.text();
+      snippets.set(url, { at: Date.now(), html });
+      return html;
+    } catch {
+      return null;
+    }
+  }
 
   function broadcast(message) {
     const data = `data: ${JSON.stringify(message)}\n\n`;
@@ -160,20 +186,40 @@ export async function startDev(cfg, folder, { open = true, port } = {}) {
       const encontrado = INDEX_FILES.find((name) => fs.existsSync(path.join(dir, name)));
       file = path.join(dir, encontrado ?? INDEX_FILES[0]);
     }
-    if (!fs.existsSync(file) || !fs.statSync(file).isFile() || INTERNAL_FILES.includes(path.basename(file))) {
-      return reply.code(404).type('text/plain; charset=utf-8').send('404 Not found');
-    }
 
     const ext = path.extname(file).toLowerCase();
     const esPagina = PAGE_EXT.includes(ext);
+    const existe = fs.existsSync(file) && fs.statSync(file).isFile();
+    const esInterno = INTERNAL_FILES.includes(path.basename(file));
+
+    // La pagina que se esta viendo se arma en local, para que tus cambios
+    // manden. Pero un .asp pedido por fetch (los endpoints *-json.asp) no se
+    // puede responder aqui: solo el servidor real tiene la base de datos.
+    const destino = req.headers['sec-fetch-dest'] ?? 'document';
+    const esDocumento = destino === 'document' || destino === 'iframe';
+
+    if (origen && !esInterno && ((esPagina && !esDocumento) || !existe)) {
+      return proxyRequest(origen, req.url, req, reply);
+    }
+    if (!existe || esInterno) {
+      return reply.code(404).type('text/plain; charset=utf-8').send('404 Not found');
+    }
     const type = esPagina ? 'text/html; charset=utf-8' : (MIME[ext] ?? 'application/octet-stream');
 
     if (esPagina) {
-      const { html: armado, resueltos, faltantes } = renderAspPage(file, siteDir);
+      const {
+        html: armado,
+        resueltos,
+        faltantes,
+        snippets: traidos,
+        snippetsFallidos,
+      } = await renderAspPage(file, siteDir, { fetchSnippet: traerSnippet });
       const rel = path.relative(siteDir, file).split(path.sep).join('/');
       console.log(
         `[page] ${rel}  ${resueltos.length} include(s) resolved` +
-          (faltantes.length ? `, ${faltantes.length} not downloaded` : ''),
+          (faltantes.length ? `, ${faltantes.length} not downloaded` : '') +
+          (traidos.length ? `, ${traidos.length} snippet(s) from the site` : '') +
+          (snippetsFallidos.length ? `, ${snippetsFallidos.length} snippet(s) unavailable` : ''),
       );
       for (const falta of faltantes) {
         if (avisados.has(falta)) continue;
@@ -228,6 +274,7 @@ export async function startDev(cfg, folder, { open = true, port } = {}) {
 
   const url = `http://localhost:${elegido}`;
   console.log(`Serving ${siteDir}`);
+  if (origen) console.log(`Anything not here is fetched from ${origen}`);
   console.log(`Live at ${url}`);
   if (open) abrirNavegador(url);
   console.log('Edit the files in the local folder; the browser refreshes itself. Ctrl+C to stop.');
