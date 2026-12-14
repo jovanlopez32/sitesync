@@ -2,18 +2,24 @@
 
 Tres comandos: `init` baja un sitio, `dev` lo sirve en local con recarga automática, `upload` sube solo lo que cambiaste.
 
-Todos se corren **desde la carpeta `sitesync`**, con `node src/cli.js` adelante.
+En esta máquina ya quedó enlazado con `npm link`, así que **`sitesync` funciona desde cualquier carpeta**:
 
 ```powershell
-cd "C:\Users\jorge.linan\OneDrive - LeadVenture\Documents\sitesync\sitesync"
+sitesync status
 ```
 
-> **Ojo:** `sitesync dev` a secas **no funciona** todavía — ese nombre no existe en el PATH. Es `node src/cli.js dev`. Si quieres el nombre corto, corre `npm link` una sola vez dentro de esta carpeta y a partir de ahí `sitesync dev` sirve desde cualquier lado.
+La forma larga hace exactamente lo mismo, pero hay que estar parado en la carpeta del proyecto:
+
+```powershell
+cd "C:\Users\jorge.linan\OneDrive - LeadVenture\Documents\sitesync\sitesync"; node src/cli.js status
+```
+
+Esa es la que imprime la herramienta en sus mensajes, porque funciona siempre — también en una máquina donde nadie haya corrido `npm link`. En esta guía uso la corta.
 
 ## 1. Bajar un sitio
 
 ```powershell
-node src/cli.js init stage fedtraining3
+sitesync init stage fedtraining3
 ```
 
 `stage` o `live`, y luego el nombre de la carpeta en el servidor. Queda en `sites\stage\fedtraining3\` y pasa a ser el **sitio activo**.
@@ -49,7 +55,7 @@ Si editaste algo en local y el servidor también lo cambió, avisa antes de pisa
 ## 2. Trabajar en vivo
 
 ```powershell
-node src/cli.js dev
+sitesync dev
 ```
 
 Abre `http://localhost:3000`. Guardas un archivo y el navegador se recarga; si es `.css`, recarga solo el estilo y no pierdes el scroll. `Ctrl+C` para salir.
@@ -59,7 +65,7 @@ Abre `http://localhost:3000`. Guardas un archivo y el navegador se recarga; si e
 ## 3. Subir los cambios
 
 ```powershell
-node src/cli.js upload
+sitesync upload
 ```
 
 Sube **solo** lo que cambió desde la última sincronización, comparando hashes. Si no cambiaste nada, dice `Nothing to upload.`
@@ -73,7 +79,7 @@ This uploads to PRODUCTION. Continue? (y/N)
 ## 4. Ver cómo está todo
 
 ```powershell
-node src/cli.js status
+sitesync status
 ```
 
 Muestra el sitio activo y la configuración de cada entorno (host, protocolo, usuario, ruta remota).
@@ -83,16 +89,16 @@ Muestra el sitio activo y la configuración de cada entorno (host, protocolo, us
 Una vez que hay sitio activo, `dev` y `upload` no necesitan argumentos. Para cambiar de sitio o entorno sin reescribir todo:
 
 ```powershell
-node src/cli.js dev stage              # stage, carpeta activa
-node src/cli.js upload otro-sitio      # entorno activo, otra carpeta
-node src/cli.js upload live fedtraining3
+sitesync dev stage              # stage, carpeta activa
+sitesync upload otro-sitio      # entorno activo, otra carpeta
+sitesync upload live fedtraining3
 ```
 
 ## Si algo falla
 
 | Mensaje | Qué pasa |
 |---|---|
-| `sitesync : The term 'sitesync' is not recognized` | Falta el `node src/cli.js` adelante, o corre `npm link` una vez |
+| `sitesync : The term 'sitesync' is not recognized` | Estás en otra máquina, o se perdió el enlace. Corre `npm link` dentro de la carpeta `sitesync`, o usa `node src/cli.js ...` |
 | `Remote folder /stage/x does not exist` | El nombre de la carpeta está mal, o es el entorno equivocado (`live` cuelga de `/WebSites`, `stage` de `/stage`) |
 | `unable to get local issuer certificate` | El Node de esa terminal no lee el almacén de Windows. Ya viene resuelto con `ca/ari-ca.pem`; si reaparece, mira la sección de TLS del README |
 | `550 This file is banned on server!` | El servidor no deja bajar ese archivo (`web.config`). No es un error: se salta y sigue con el resto |

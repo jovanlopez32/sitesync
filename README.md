@@ -142,7 +142,7 @@ node src/cli.js upload otro-sitio      # active environment, another folder
 node src/cli.js upload live fedtraining1
 ```
 
-To run the commands without `node src/cli.js`, run `npm link` inside the `sitesync` folder. After that, `sitesync init stage fedtraining1` works from any directory.
+`npm link` has already been run on this machine, so the short form `sitesync init stage fedtraining1` works from any directory. On a fresh checkout, run `npm link` inside the `sitesync` folder to get it; the `node src/cli.js` form always works without it, which is why the tool prints that one in its own messages.
 
 ### Running `init` on a folder you already have
 
