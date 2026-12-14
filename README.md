@@ -62,6 +62,28 @@ SITESYNC_PASSWORD=your_password
 
 `.env` holds your credentials and is listed in `.gitignore`. Do not commit it.
 
+### The short `sitesync` command
+
+`npm link` registers the CLI globally, so `sitesync` works from any folder:
+
+```powershell
+npm link
+```
+
+It writes `sitesync.cmd` into npm's global folder (`npm prefix -g`, normally `%APPDATA%\npm` on Windows), which the Node.js installer already puts on `PATH` — no environment variable needs to be created by hand. Check it from somewhere else:
+
+```powershell
+cd C:\; sitesync status
+```
+
+If PowerShell answers `The term 'sitesync' is not recognized`, that folder is missing from `PATH`. Add it for the current user (no admin rights needed), then reopen the shell:
+
+```powershell
+[Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('Path','User') + ';' + (npm prefix -g), 'User')
+```
+
+Without `npm link`, `node src/cli.js <command>` does exactly the same, but only from the project folder. That is the form the tool prints in its own hints, because it works on any machine. To remove the link: `npm unlink -g sitesync`.
+
 ### .env reference
 
 | Variable | Description |
@@ -134,7 +156,7 @@ node src/cli.js dev
 node src/cli.js upload
 ```
 
-Once a site is active, `dev` and `upload` need no arguments. Pass an environment or a folder to override it:
+`init` records the folder it just downloaded in `state.json` as the **active site**, and that is what `dev` and `upload` use when called with no arguments — so with several folders downloaded, a bare `dev` opens the one downloaded last; `status` prints which. Passing a folder overrides it for that run only, while re-running `init` on a folder you already have is what makes it active again:
 
 ```powershell
 node src/cli.js dev stage              # stage, active folder
@@ -142,25 +164,25 @@ node src/cli.js upload otro-sitio      # active environment, another folder
 node src/cli.js upload live fedtraining1
 ```
 
-`npm link` has already been run on this machine, so the short form `sitesync init stage fedtraining1` works from any directory. On a fresh checkout, run `npm link` inside the `sitesync` folder to get it; the `node src/cli.js` form always works without it, which is why the tool prints that one in its own messages.
+After `npm link` (see [the short `sitesync` command](#the-short-sitesync-command)) these same commands work as `sitesync init stage fedtraining1` from any directory.
 
 ### Running `init` on a folder you already have
 
 `init` never overwrites blindly. It lists what the server changed and waits for an answer:
 
 ```
-La carpeta fedtraining1 ya existe en local, pero el servidor tiene cambios:
-  1 archivo(s) nuevo(s):
+Folder fedtraining1 already exists locally, but the server has changes:
+  1 new file(s):
    - nuevo.js
-  2 archivo(s) desactualizado(s):
+  2 outdated file(s):
    - index.html
    - css/main.css
 
-  ⚠ 1 de esos archivos los editaste en local y no los has subido.
-    Si actualizas, se pierden tus cambios locales en:
+  ⚠ 1 of those are files you edited locally and have not uploaded.
+    Updating will overwrite your local changes in:
    - index.html
 
-¿Quieres actualizarlos? (Y/n)
+Do you want to update them? (Y/n)
 ```
 
 Press Enter (or `Y`) to download only those files; `N` leaves the local folder untouched. If nothing changed, it just says the folder is up to date.

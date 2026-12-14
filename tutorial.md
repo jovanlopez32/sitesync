@@ -2,19 +2,79 @@
 
 Tres comandos: `init` baja un sitio, `dev` lo sirve en local con recarga automática, `upload` sube solo lo que cambiaste.
 
-En esta máquina ya quedó enlazado con `npm link`, así que **`sitesync` funciona desde cualquier carpeta**:
+## 0. Instalar (una sola vez)
+
+Hace falta **Node.js 18 o más nuevo**:
 
 ```powershell
-sitesync status
+node -v
 ```
 
-La forma larga hace exactamente lo mismo, pero hay que estar parado en la carpeta del proyecto:
+Ya con eso, parado dentro de la carpeta del proyecto:
+
+```powershell
+npm install
+```
+
+```powershell
+copy .env.example .env
+```
+
+Abre el `.env` y pon tu contraseña en `SITESYNC_PASSWORD`; el usuario y los hosts ya vienen puestos. Ese archivo no se sube a git.
+
+Y por último, el enlace que hace que exista el comando corto:
+
+```powershell
+npm link
+```
+
+Eso escribe un `sitesync.cmd` en la carpeta global de npm (`%APPDATA%\npm`), que **el instalador de Node ya deja en el PATH**. Por eso no hay que crear ni editar ninguna variable de entorno a mano: con `npm link` alcanza.
+
+Para comprobarlo, sal de la carpeta del proyecto y corre:
+
+```powershell
+cd C:\; sitesync status
+```
+
+Si imprime los dos entornos, listo: **`sitesync` funciona desde cualquier carpeta**.
+
+### Si dice que no reconoce el comando
+
+Entonces esa carpeta global sí quedó fuera del PATH. Mira cuál es:
+
+```powershell
+npm prefix -g
+```
+
+Y si aparece en el PATH:
+
+```powershell
+$env:Path -split ';' | Select-String npm
+```
+
+Si no sale nada, agrégala. Esto es solo para tu usuario, no pide permisos de administrador:
+
+```powershell
+[Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('Path','User') + ';' + (npm prefix -g), 'User')
+```
+
+Cierra PowerShell y ábrelo de nuevo para que tome el cambio.
+
+### La forma larga, sin instalar nada
+
+`node src/cli.js ...` hace exactamente lo mismo y funciona aunque nadie haya corrido `npm link`, pero hay que estar parado en la carpeta del proyecto:
 
 ```powershell
 cd "C:\Users\jorge.linan\OneDrive - LeadVenture\Documents\sitesync\sitesync"; node src/cli.js status
 ```
 
-Esa es la que imprime la herramienta en sus mensajes, porque funciona siempre — también en una máquina donde nadie haya corrido `npm link`. En esta guía uso la corta.
+Esa es la que imprime la herramienta en sus mensajes, porque funciona siempre. En esta guía uso la corta.
+
+### Para quitar el enlace
+
+```powershell
+npm unlink -g sitesync
+```
 
 ## 1. Bajar un sitio
 
@@ -52,6 +112,41 @@ Si editaste algo en local y el servidor también lo cambió, avisa antes de pisa
 | `-y` | Responde `Y` solo, sin preguntar (para scripts) |
 | `-f` | Rebaja todo desde cero, sin preguntar |
 
+## Cuál sitio usan `dev` y `upload`
+
+`init` anota el último sitio que bajaste en `state.json`, en la raíz del proyecto:
+
+```json
+{
+  "activeSite": "fedtraining3",
+  "activeEnv": "stage"
+}
+```
+
+Eso es el **sitio activo**, y es lo que usan `dev` y `upload` cuando los corres sin argumentos. Si tienes bajados `fedtraining1`, `2` y `3`, `sitesync dev` a secas abre **el que bajaste al último**, no el 1 ni el 2. Para ver cuál es antes de arrancar:
+
+```powershell
+sitesync status
+```
+
+La primera línea dice `Active site: stage/fedtraining3`.
+
+Para trabajar en otro hay dos caminos, y la diferencia importa:
+
+```powershell
+sitesync dev fedtraining1
+```
+
+Le pasas la carpeta y la usa **solo en esa corrida**. El sitio activo sigue siendo el 3, así que el siguiente `sitesync upload` sin argumentos sube el 3. Sirve para una revisada rápida.
+
+```powershell
+sitesync init stage fedtraining1
+```
+
+Esto sí **cambia el sitio activo** al 1, y de ahí en adelante `dev` y `upload` ya apuntan ahí. Como la carpeta ya está bajada no vuelve a descargar todo: compara contra el servidor y, si no hay cambios, dice `is already here and up to date`. Esta es la forma de cambiarte de sitio de verdad.
+
+El entorno funciona igual, y las copias nunca se pisan: lo de stage vive en `sites\stage\<sitio>` y lo de live en `sites\live\<sitio>`, aunque la carpeta se llame igual en los dos.
+
 ## 2. Trabajar en vivo
 
 ```powershell
@@ -86,7 +181,7 @@ Muestra el sitio activo y la configuración de cada entorno (host, protocolo, us
 
 ## Atajos
 
-Una vez que hay sitio activo, `dev` y `upload` no necesitan argumentos. Para cambiar de sitio o entorno sin reescribir todo:
+El entorno y la carpeta se pueden pasar en cualquier orden, o solo uno de los dos:
 
 ```powershell
 sitesync dev stage              # stage, carpeta activa
