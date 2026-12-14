@@ -141,18 +141,33 @@ Lo que está en tu carpeta **siempre** se sirve de local: tus cambios mandan. Lo
 |---|---|
 | `--no-proxy` | No pedirle nada al sitio publicado |
 | `--upstream <url>` | Pedírselo a otro sitio |
+| `--endpoints <url>` | Cambiar de dónde salen los datos de backend |
 
-### Los bloques del CMS
+### Los bloques que son puro backend
 
-Los textos del CMS se piden con `<%=txtRetriever("landing","Content1")%>`, que tampoco se puede ejecutar. Pero el `snippet-html.asp` que hicieron en fedtraining1 devuelve justo ese fragmento, así que `dev` lo pide y lo pega en su lugar:
+Hay llamadas que solo el servidor puede responder porque leen la base de datos. Esas se mandan a los endpoints de **fedtraining1**, que sirven de referencia para cualquier sitio:
 
 ```
-[page] index.asp  9 include(s) resolved, 11 not downloaded, 2 snippet(s) from the site
+Backend-only blocks come from https://fedtraining1.clients.dealerspike.net
+[page] index.asp  9 include(s) resolved, 11 not downloaded, 2 snippet(s) from the endpoints, 10 featured unit(s)
 ```
 
-**Ojo:** esos cinco endpoints (`inventory-json.asp`, `testimonials-json.asp`, `events-json.asp`, `slideshow-html.asp`, `snippet-html.asp`) viven en la carpeta de cada sitio. Hoy solo están en fedtraining1, así que en otro sitio sale `2 snippet(s) unavailable` y el hueco se queda vacío. Para que funcionen ahí, hay que copiarlos a ese sitio y subirlos.
+| En la página | Se resuelve con |
+|---|---|
+| `<%=txtRetriever("landing","Content1")%>` | `snippet-html.asp?page=landing&key=Content1` |
+| `<%Response.Write(RenderFeatured(oPromos,"invFeaturedElement"))%>` | `inventory-json.asp` |
 
-**Lo que sigue faltando** es lo que ASP arma en el servidor y no tiene endpoint conectado: el inventario destacado y el slideshow. El título tampoco sale, porque viene de la base de datos.
+El del inventario no solo trae los datos: arma el mismo markup que genera el servidor —el carrusel `#invFeaturedElement`, los slides de 4, las `li.featuredVehicle` con sus clases— para que el CSS del sitio lo tome sin tocar nada. Medido contra fedtraining4 real, la tarjeta mide **413×408 px en los dos**.
+
+También se inyectan los `div` vacíos con que la plataforma mide el viewport (`.dvSIZECONTROL` y `.device-xs`...`.device-xl`). Vienen de los includes globales que no se bajan, y sin ellos el carrusel arma slides de una tarjeta en vez de cuatro. Eso solo se agrega a la respuesta del preview: **tu carpeta no se toca**.
+
+**Los datos son de fedtraining1**, no del sitio que estás viendo: es inventario de referencia para ver la maqueta. Si el sitio tiene sus propios endpoints subidos, lo apuntas a sí mismo:
+
+```powershell
+sitesync dev fedtraining4 --endpoints https://fedtraining4.clients.dealerspike.net
+```
+
+**Lo que sigue faltando** es el slideshow (hay `slideshow-html.asp`, pero la página no tiene dónde marcarlo: lo emiten los includes de `/src`) y el título, que viene de la base de datos.
 
 ## 3. Subir los cambios
 

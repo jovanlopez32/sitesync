@@ -81,7 +81,8 @@ conEntorno(
     .option('-p, --port <number>', 'port for the local server')
     .option('--no-open', 'do not open the browser')
     .option('--no-proxy', 'do not fetch anything from the published site')
-    .option('--upstream <url>', 'published site to fetch from, instead of the default'),
+    .option('--upstream <url>', 'published site to fetch from, instead of the default')
+    .option('--endpoints <url>', 'site that publishes the simulator endpoints'),
 ).action((site, opts) =>
   run(() => {
     const resuelto = resolver(site, opts);
@@ -90,6 +91,7 @@ conEntorno(
       port: opts.port,
       proxy: opts.proxy,
       upstream: opts.upstream,
+      endpoints: opts.endpoints,
     });
   }),
 );

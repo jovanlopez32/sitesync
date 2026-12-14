@@ -33,6 +33,10 @@ export const ENVIRONMENTS = {
       remoteRoot: '/stage',
       // Sitio publicado del que el preview toma lo que no puede resolver
       previewUrl: 'https://{site}.clients.dealerspike.net',
+      // Sitio que publica los endpoints del simulador (inventory-json.asp y
+      // compania). No tiene que ser el mismo que se esta viendo: fedtraining1
+      // los tiene y sirve de referencia para cualquier otro.
+      endpointsUrl: 'https://fedtraining1.clients.dealerspike.net',
     },
   },
 };
@@ -131,6 +135,11 @@ export function loadConfig(envName) {
       pick(env, `${prefix}_PREVIEW_URL`, 'SITESYNC_PREVIEW_URL') ??
       legacy.previewUrl ??
       defaults.previewUrl ??
+      '',
+    endpointsUrl:
+      pick(env, `${prefix}_ENDPOINTS_URL`, 'SITESYNC_ENDPOINTS_URL') ??
+      legacy.endpointsUrl ??
+      defaults.endpointsUrl ??
       '',
     caFile: pick(env, `${prefix}_CA_FILE`, 'SITESYNC_CA_FILE') ?? legacy.caFile ?? '',
     rejectUnauthorized: toBool(

@@ -111,7 +111,11 @@ async function elegirPuerto(desde) {
   throw new Error(`Ports ${desde}-${desde + 9} are all busy. Free one or pass --port.`);
 }
 
-export async function startDev(cfg, folder, { open = true, port, proxy = true, upstream } = {}) {
+export async function startDev(
+  cfg,
+  folder,
+  { open = true, port, proxy = true, upstream, endpoints } = {},
+) {
   const siteDir = siteDirFor(cfg, folder);
   if (!fs.existsSync(siteDir)) {
     throw new Error(`${folder} is not downloaded yet. Run: ${hint(cfg, 'init', folder)}`);
@@ -119,6 +123,7 @@ export async function startDev(cfg, folder, { open = true, port, proxy = true, u
   console.log(`Site: ${cfg.envName}/${folder}   (${cfg.envLabel})`);
 
   const origen = proxy ? (upstream ?? upstreamFor(cfg, folder)).replace(/\/+$/, '') : '';
+  const origenEndpoints = proxy ? (endpoints ?? cfg.endpointsUrl ?? '').replace(/\/+$/, '') : '';
 
   const app = Fastify({ logger: false });
   const clients = new Set();
@@ -126,27 +131,23 @@ export async function startDev(cfg, folder, { open = true, port, proxy = true, u
   // no en cada recarga.
   const avisados = new Set();
 
-  // Los fragmentos del CMS se guardan un minuto, igual que el cache del propio
-  // endpoint, para no pedirlos en cada recarga mientras editas el CSS.
-  const snippets = new Map();
-  const SNIPPET_TTL_MS = 60000;
+  // Las respuestas de los endpoints se guardan un minuto, igual que su propio
+  // cache, para no pedirlas en cada recarga mientras editas el CSS.
+  const cache = new Map();
+  const CACHE_TTL_MS = 60000;
 
-  async function traerSnippet(query) {
-    if (!origen) return null;
-    const url = `${origen}/snippet-html.asp?${query}`;
-    const guardado = snippets.get(url);
-    if (guardado && Date.now() - guardado.at < SNIPPET_TTL_MS) return guardado.html;
-    try {
-      const res = await fetch(url, {
-        headers: { accept: 'text/html', 'user-agent': 'sitesync-dev' },
-      });
-      if (!res.ok) return null;
-      const html = await res.text();
-      snippets.set(url, { at: Date.now(), html });
-      return html;
-    } catch {
-      return null;
-    }
+  async function traerEndpoint(ruta) {
+    if (!origenEndpoints) return null;
+    const url = origenEndpoints + ruta;
+    const guardado = cache.get(url);
+    if (guardado && Date.now() - guardado.at < CACHE_TTL_MS) return guardado.cuerpo;
+    const res = await fetch(url, {
+      headers: { accept: '*/*', 'user-agent': 'sitesync-dev' },
+    });
+    if (!res.ok) return null;
+    const cuerpo = await res.text();
+    cache.set(url, { at: Date.now(), cuerpo });
+    return cuerpo;
   }
 
   function broadcast(message) {
@@ -213,14 +214,21 @@ export async function startDev(cfg, folder, { open = true, port, proxy = true, u
         faltantes,
         snippets: traidos,
         snippetsFallidos,
-      } = await renderAspPage(file, siteDir, { fetchSnippet: traerSnippet });
+        featured,
+        featuredError,
+      } = await renderAspPage(file, siteDir, {
+        fetchEndpoint: traerEndpoint,
+        origen: origenEndpoints,
+      });
       const rel = path.relative(siteDir, file).split(path.sep).join('/');
       console.log(
         `[page] ${rel}  ${resueltos.length} include(s) resolved` +
           (faltantes.length ? `, ${faltantes.length} not downloaded` : '') +
-          (traidos.length ? `, ${traidos.length} snippet(s) from the site` : '') +
-          (snippetsFallidos.length ? `, ${snippetsFallidos.length} snippet(s) unavailable` : ''),
+          (traidos.length ? `, ${traidos.length} snippet(s) from the endpoints` : '') +
+          (snippetsFallidos.length ? `, ${snippetsFallidos.length} snippet(s) unavailable` : '') +
+          (featured ? `, ${featured} featured unit(s)` : ''),
       );
+      if (featuredError) console.log(`        featured inventory: ${featuredError}`);
       for (const falta of faltantes) {
         if (avisados.has(falta)) continue;
         avisados.add(falta);
@@ -275,6 +283,9 @@ export async function startDev(cfg, folder, { open = true, port, proxy = true, u
   const url = `http://localhost:${elegido}`;
   console.log(`Serving ${siteDir}`);
   if (origen) console.log(`Anything not here is fetched from ${origen}`);
+  if (origenEndpoints && origenEndpoints !== origen) {
+    console.log(`Backend-only blocks come from ${origenEndpoints}`);
+  }
   console.log(`Live at ${url}`);
   if (open) abrirNavegador(url);
   console.log('Edit the files in the local folder; the browser refreshes itself. Ctrl+C to stop.');

@@ -105,6 +105,7 @@ Without `npm link`, `node src/cli.js <command>` does exactly the same, but only 
 | `SITESYNC_LOCAL_ROOT` | Local directory where sites are stored (default `sites`) |
 | `SITESYNC_DEFAULT_ENV` | Environment used for a site that is not downloaded yet (default `stage`) |
 | `SITESYNC_PREVIEW_URL`, `STAGE_PREVIEW_URL`, `LIVE_PREVIEW_URL` | Published site the preview falls back to; `{site}` is replaced with the site name (stage default: `https://{site}.clients.dealerspike.net`, live: none) |
+| `SITESYNC_ENDPOINTS_URL`, `STAGE_ENDPOINTS_URL`, `LIVE_ENDPOINTS_URL` | Site publishing the simulator endpoints that answer the backend-only blocks (default `https://fedtraining1.clients.dealerspike.net`) |
 | `SITESYNC_DEV_PORT` | Port for the local dev server (default `3000`) |
 | `SITESYNC_BUILD_COMMAND` | Optional command run before uploading, e.g. `npm run build` |
 | `SITESYNC_IGNORE` | Comma-separated names that are never downloaded, uploaded, or watched |
@@ -214,6 +215,7 @@ Only the files it actually downloads are re-recorded in the manifest, so a file 
 
 - **init** downloads the site and writes two files inside it: `.sitesync-manifest.json`, a SHA-1 hash of every file as it was on the server, and `.sitesync-remote.json`, the size and date of every remote file at that moment. Comparing the server against `.sitesync-remote.json` is how it later knows what is outdated; comparing the local file against `.sitesync-manifest.json` is how it knows you edited it yourself.
 - **pull** lists the files the server changed, marks the ones you also edited locally, and downloads only what you accept. It re-records just those files, so pending local edits stay pending for `upload`.
+- **dev** answers the ASP calls that only a server could run with the simulator endpoints (`SITESYNC_ENDPOINTS_URL`): `txtRetriever("page","key")` with `snippet-html.asp`, and `RenderFeatured(...)` with `inventory-json.asp`, rebuilding the carousel markup the server emits so the site's own CSS styles it. It also injects the empty `.dvSIZECONTROL` and `.device-*` divs the platform measures the viewport with, which come from the undownloaded `/src` includes; without them the carousel builds slides of one card instead of four. Responses are cached for a minute and nothing is written to the local folder.
 - **dev** also falls back to the published site (`SITESYNC_PREVIEW_URL`) for anything the local folder cannot answer: the shared `/src` assets, CDN images, and the `*-json.asp` / `*-html.asp` endpoints, which need the database. A local file always wins, so your edits are what you see; an `.asp` requested by `fetch` is always proxied, because only the real server can run it. The request carries no cookies or session, just `Accept`.
 - **dev** serves the local folder over HTTP and watches it for changes. A small script injected into each HTML page listens to a Server-Sent Events stream and reloads the page, or only the stylesheets when a `.css` file changes. Before sending a page it resolves the Classic ASP `<!--#include-->` directives (`file=` relative to the page, `virtual="/..."` relative to the site root) and strips `<% %>` blocks, because the `<head>` with the stylesheet links lives in an include, not in the page itself.
 - **upload** compares each local file's hash with the manifest and uploads only new or modified files. If `SITESYNC_BUILD_COMMAND` is set, it runs first. The manifest is updated after every upload, so an interrupted upload resumes where it stopped, and the remote index is refreshed for the uploaded files so the next `pull` does not report them as changed on the server.
@@ -232,6 +234,7 @@ sitesync/
 │   ├── sync.js       # init and pull commands
 │   ├── asp.js        # resolves <!--#include--> and strips <% %> for the preview
 │   ├── proxy.js      # falls back to the published site for what is not local
+│   ├── shims.js      # answers backend-only ASP calls with the simulator endpoints
 │   ├── dev.js        # local server, live reload, file watcher (Fastify, chokidar)
 │   └── upload.js     # upload command
 ├── .env.example
@@ -242,7 +245,8 @@ sitesync/
 
 - **No server-side code.** `dev` assembles the page from its includes, so the stylesheets, the scripts and the markup are the same as on the server, but `<% %>` is not executed: the page title, the inventory, the promos and anything else that comes from the database are missing from the preview. It is faithful for CSS, LESS, JavaScript and layout, not for content.
 - **Includes under `/src` are not downloaded.** These sites include shared platform files such as `/src/includes/layout/globalHeadStart.inc`, which live at the server root next to `/WebSites` and `/stage`, not inside the site folder. `dev` reports each one it could not find and assembles the page without it. They cannot be fetched over HTTP either (IIS answers 404 for `.inc`), and the stage FTP account has no `/src` at all: only the live account does.
-- **The endpoints are per site.** Filling the CMS blocks needs `snippet-html.asp` deployed on the site being previewed. Only `fedtraining1` has the five endpoint files today; elsewhere `dev` reports `snippet(s) unavailable` and leaves the block empty.
+- **The backend data is fedtraining1's.** The blocks that only the server can render are answered by the simulator endpoints on `fedtraining1`, so the featured inventory you see is its inventory, not the previewed site's: reference data for checking layout. Point `--endpoints` at a site that has the five endpoint files deployed to get its own.
+- **The slideshow is still missing.** `slideshow-html.asp` returns it, but the page has nowhere to anchor it: it is emitted from the `/src` includes, which are not downloaded.
 - **No remote deletes.** Deleting a file locally does not remove it from the server, and a file deleted on the server stays in your local copy.
 - **Plain-text credentials.** The password in `.env` is stored unencrypted.
 - **Outdated detection relies on the server's dates.** If the server does not report a modification time, only the file size is compared, so a change that keeps the exact same size can go unnoticed. Use `--force` if you suspect that.
