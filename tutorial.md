@@ -118,7 +118,16 @@ Puedes tener dos sitios abiertos a la vez: el segundo `dev` ve el 3000 ocupado y
 | `-p 3005` | Usar otro puerto |
 | `--no-open` | No abrir el navegador |
 
-**Esto no ejecuta ASP.** Los sitios de ARI son Classic ASP, así que `index.asp` llega al navegador tal cual, con los `<!--#include-->` sin resolver, y se ve casi vacío. Sirve para CSS, LESS, JS e imágenes; para ver la página armada, hay que verla en el servidor.
+**Los `#include` sí se resuelven.** En estos sitios el `<head>` no está en `index.asp` sino en `includes/stdHeaderStart.inc`, y ahí va el `<link>` del CSS. El servidor local arma la página siguiendo esos includes, así que los estilos cargan y la maqueta se ve como en el servidor. En la consola te dice cuántos armó:
+
+```
+[page] index.asp  9 include(s) resolved, 11 not downloaded
+        not downloaded with the site: /src/includes/layout/globalHeadStart.inc
+```
+
+Los que faltan son los `/src/...`: viven en la raíz del servidor, no dentro de la carpeta del sitio, y no se bajan con ella. Son librerías de datos, así que la página se arma igual.
+
+**Lo que no hay es ASP.** El código `<% %>` no se ejecuta: se quita antes de mandar la página, para que no salga impreso ni rompa un `src="<%=...%>"`. Por eso no ves el título, ni el inventario, ni las promos, que salen de la base de datos. Para CSS, LESS, JS y maqueta es fiel; para el contenido, hay que verlo en el servidor.
 
 ## 3. Subir los cambios
 

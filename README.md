@@ -213,7 +213,7 @@ Only the files it actually downloads are re-recorded in the manifest, so a file 
 
 - **init** downloads the site and writes two files inside it: `.sitesync-manifest.json`, a SHA-1 hash of every file as it was on the server, and `.sitesync-remote.json`, the size and date of every remote file at that moment. Comparing the server against `.sitesync-remote.json` is how it later knows what is outdated; comparing the local file against `.sitesync-manifest.json` is how it knows you edited it yourself.
 - **pull** lists the files the server changed, marks the ones you also edited locally, and downloads only what you accept. It re-records just those files, so pending local edits stay pending for `upload`.
-- **dev** serves the local folder over HTTP and watches it for changes. A small script injected into each HTML page listens to a Server-Sent Events stream and reloads the page, or only the stylesheets when a `.css` file changes.
+- **dev** serves the local folder over HTTP and watches it for changes. A small script injected into each HTML page listens to a Server-Sent Events stream and reloads the page, or only the stylesheets when a `.css` file changes. Before sending a page it resolves the Classic ASP `<!--#include-->` directives (`file=` relative to the page, `virtual="/..."` relative to the site root) and strips `<% %>` blocks, because the `<head>` with the stylesheet links lives in an include, not in the page itself.
 - **upload** compares each local file's hash with the manifest and uploads only new or modified files. If `SITESYNC_BUILD_COMMAND` is set, it runs first. The manifest is updated after every upload, so an interrupted upload resumes where it stopped, and the remote index is refreshed for the uploaded files so the next `pull` does not report them as changed on the server.
 
 ## Project layout
@@ -228,6 +228,7 @@ sitesync/
 │   ├── manifest.js   # file hashing, remote index, change detection
 │   ├── prompt.js     # Y/n questions
 │   ├── sync.js       # init and pull commands
+│   ├── asp.js        # resolves <!--#include--> and strips <% %> for the preview
 │   ├── dev.js        # local server, live reload, file watcher (Fastify, chokidar)
 │   └── upload.js     # upload command
 ├── .env.example
@@ -236,7 +237,8 @@ sitesync/
 
 ## Known limitations
 
-- **Static files only.** `dev` serves HTML, CSS, JavaScript, and images. Server-side code (PHP, databases, or an app backend on the server) is not run locally, so those parts will not behave the same in the local preview.
+- **No server-side code.** `dev` assembles the page from its includes, so the stylesheets, the scripts and the markup are the same as on the server, but `<% %>` is not executed: the page title, the inventory, the promos and anything else that comes from the database are missing from the preview. It is faithful for CSS, LESS, JavaScript and layout, not for content.
+- **Includes under `/src` are not downloaded.** These sites include shared platform files such as `/src/includes/layout/globalHeadStart.inc`, which live at the server root next to `/WebSites` and `/stage`, not inside the site folder. `dev` reports each one it could not find and assembles the page without it.
 - **No remote deletes.** Deleting a file locally does not remove it from the server, and a file deleted on the server stays in your local copy.
 - **Plain-text credentials.** The password in `.env` is stored unencrypted.
 - **Outdated detection relies on the server's dates.** If the server does not report a modification time, only the file size is compared, so a change that keeps the exact same size can go unnoticed. Use `--force` if you suspect that.

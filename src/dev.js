@@ -6,6 +6,7 @@ import Fastify from 'fastify';
 import { watch } from 'chokidar';
 import { siteDirFor, hint } from './config.js';
 import { INTERNAL_FILES } from './manifest.js';
+import { renderAspPage } from './asp.js';
 
 // Archivos que se tratan como página: se mandan como HTML y se les inyecta
 // el script de recarga. OJO: el código de servidor (ASP, PHP) NO se ejecuta,
@@ -118,6 +119,9 @@ export async function startDev(cfg, folder, { open = true, port } = {}) {
 
   const app = Fastify({ logger: false });
   const clients = new Set();
+  // Los includes que no se bajaron con el sitio se avisan una sola vez,
+  // no en cada recarga.
+  const avisados = new Set();
 
   function broadcast(message) {
     const data = `data: ${JSON.stringify(message)}\n\n`;
@@ -165,10 +169,21 @@ export async function startDev(cfg, folder, { open = true, port } = {}) {
     const type = esPagina ? 'text/html; charset=utf-8' : (MIME[ext] ?? 'application/octet-stream');
 
     if (esPagina) {
-      let html = fs.readFileSync(file, 'utf8');
+      const { html: armado, resueltos, faltantes } = renderAspPage(file, siteDir);
+      const rel = path.relative(siteDir, file).split(path.sep).join('/');
+      console.log(
+        `[page] ${rel}  ${resueltos.length} include(s) resolved` +
+          (faltantes.length ? `, ${faltantes.length} not downloaded` : ''),
+      );
+      for (const falta of faltantes) {
+        if (avisados.has(falta)) continue;
+        avisados.add(falta);
+        console.log(`        not downloaded with the site: ${falta}`);
+      }
+
       const tag = '<script src="/__sitesync/client.js"></script>';
-      const idx = html.toLowerCase().lastIndexOf('</body>');
-      html = idx === -1 ? html + tag : html.slice(0, idx) + tag + html.slice(idx);
+      const idx = armado.toLowerCase().lastIndexOf('</body>');
+      const html = idx === -1 ? armado + tag : armado.slice(0, idx) + tag + armado.slice(idx);
       return reply.type(type).send(html);
     }
 
