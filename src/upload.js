@@ -2,17 +2,25 @@ import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import posix from 'node:path/posix';
-import { connect } from './transfer.js';
-import { siteDirFor } from './config.js';
-import { buildHashes, readManifest, writeManifest } from './manifest.js';
+import { connect, listTree } from './transfer.js';
+import { siteDirFor, hint } from './config.js';
+import {
+  buildHashes,
+  readManifest,
+  writeManifest,
+  readRemoteIndex,
+  writeRemoteIndex,
+} from './manifest.js';
 import { confirm } from './prompt.js';
 
 // Sube solo los archivos que cambiaron desde la última sincronización.
 export async function uploadSite(cfg, folder, { yes = false } = {}) {
   const siteDir = siteDirFor(cfg, folder);
   if (!fs.existsSync(siteDir)) {
-    throw new Error(`${siteDir} does not exist. Run this first: node src/cli.js init ${cfg.envName} ${folder}`);
+    throw new Error(`${folder} is not downloaded yet. Run: ${hint(cfg, 'init', folder)}`);
   }
+
+  console.log(`Site: ${cfg.envName}/${folder}   (${cfg.envLabel})`);
 
   if (cfg.buildCommand) {
     console.log(`Running build: ${cfg.buildCommand}`);
@@ -28,7 +36,6 @@ export async function uploadSite(cfg, folder, { yes = false } = {}) {
     return;
   }
 
-  console.log(`Environment: ${cfg.envLabel}`);
   console.log(`${changed.length} file(s) to upload to ${cfg.host}${posix.join(cfg.remoteRoot, folder)}:`);
   for (const rel of changed.slice(0, 15)) console.log(`   - ${rel}`);
   if (changed.length > 15) console.log(`   ... and ${changed.length - 15} more`);
@@ -60,6 +67,23 @@ export async function uploadSite(cfg, folder, { yes = false } = {}) {
       await client.upload(path.join(siteDir, rel), remotePath);
       uploaded[rel] = current[rel];
       console.log(`  ↑ ${rel}`);
+    }
+
+    // El servidor le pone fecha nueva a cada archivo que subimos. Si eso no se
+    // anota, el siguiente pull los reportaria como "outdated" aunque sean los
+    // mismos que acabamos de mandar.
+    try {
+      const remoteFiles = await listTree(client, remoteDir, cfg.ignore);
+      const index = readRemoteIndex(siteDir);
+      const subidos = new Set(Object.keys(uploaded));
+      for (const file of remoteFiles) {
+        if (subidos.has(file.path)) {
+          index[file.path] = { size: file.size, modifiedAt: file.modifiedAt };
+        }
+      }
+      writeRemoteIndex(siteDir, index);
+    } catch (err) {
+      console.log(`Note: could not refresh the remote index (${err.message.split('\n')[0]}).`);
     }
   } finally {
     // Guardamos lo que sí se subió, aunque haya fallado a la mitad.

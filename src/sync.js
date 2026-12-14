@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import posix from 'node:path/posix';
 import { connect, listTree } from './transfer.js';
-import { siteDirFor, setActiveSite } from './config.js';
+import { siteDirFor, hint } from './config.js';
 import {
   buildHashes,
   hashFile,
@@ -99,94 +99,144 @@ async function descargar(client, remoteDir, siteDir, files) {
   return bloqueados;
 }
 
-// Descarga (o actualiza) una carpeta del servidor en sites/<entorno>/<carpeta>
-// y la deja como sitio activo.
-export async function initSite(cfg, folder, { force = false, yes = false } = {}) {
-  const siteDir = siteDirFor(cfg, folder);
-  const remoteDir = posix.join(cfg.remoteRoot, folder);
-  const yaExiste = fs.existsSync(siteDir) && fs.readdirSync(siteDir).length > 0;
-  const indiceAnterior = readRemoteIndex(siteDir);
+// Cabecera comun: deja claro, siempre, sobre que sitio se esta actuando.
+function encabezado(cfg, site) {
+  console.log(`Site: ${cfg.envName}/${site}   (${cfg.envLabel})`);
+}
 
-  console.log(`Environment: ${cfg.envLabel}`);
+function yaBajado(siteDir) {
+  return fs.existsSync(siteDir) && fs.readdirSync(siteDir).length > 0;
+}
+
+// Conecta y lista la carpeta remota. Si algo falla, cierra la conexion.
+async function abrirRemoto(cfg, site) {
+  const remoteDir = posix.join(cfg.remoteRoot, site);
   console.log(`Connecting to ${cfg.host}:${cfg.port} over ${cfg.protocol.toUpperCase()}...`);
   const client = await connect(cfg);
-
   try {
     const tipo = await client.exists(remoteDir);
     if (!tipo) throw new Error(`Remote folder ${remoteDir} does not exist`);
     if (tipo !== 'd') throw new Error(`${remoteDir} is not a folder`);
-
     console.log(`Reading ${remoteDir}...`);
     const remoteFiles = await listTree(client, remoteDir, cfg.ignore);
-    if (remoteFiles.length === 0) {
-      console.log('The remote folder is empty.');
-    }
+    return { client, remoteDir, remoteFiles };
+  } catch (err) {
+    await client.end();
+    throw err;
+  }
+}
 
-    let aBajar;
+// init: baja un sitio por primera vez, en sites/<entorno>/<sitio>.
+// Si ya esta bajado no toca nada: para eso esta pull.
+export async function initSite(cfg, site, { force = false } = {}) {
+  const siteDir = siteDirFor(cfg, site);
 
-    if (!yaExiste || force) {
-      if (force && yaExiste) console.log('--force: downloading everything again.');
-      console.log(`Downloading ${remoteFiles.length} file(s) -> ${siteDir}`);
-      aBajar = remoteFiles;
-    } else {
-      const manifest = readManifest(siteDir);
-      const { nuevos, desactualizados, enConflicto } = classify(
-        remoteFiles,
-        siteDir,
-        indiceAnterior,
-        manifest,
-      );
+  if (yaBajado(siteDir) && !force) {
+    throw new Error(
+      `${site} is already downloaded in ${siteDir}\n` +
+        `  To check it against the server:  ${hint(cfg, 'pull', site)}\n` +
+        `  To download it again from zero:  ${hint(cfg, 'init', site, ' --force')}`,
+    );
+  }
 
-      if (nuevos.length === 0 && desactualizados.length === 0) {
-        console.log(`Folder ${folder} is already here and up to date (${remoteFiles.length} file(s)).`);
-        setActiveSite(folder, cfg.envName);
-        writeRemoteIndex(siteDir, indexar(remoteFiles, [], indiceAnterior));
-        console.log(`Active site: ${cfg.envName}/${folder}`);
-        console.log('Next step: node src/cli.js dev');
-        return;
-      }
+  encabezado(cfg, site);
+  const { client, remoteDir, remoteFiles } = await abrirRemoto(cfg, site);
 
-      console.log(`\nFolder ${folder} already exists locally, but the server has changes:`);
-      if (nuevos.length) {
-        console.log(`  ${nuevos.length} new file(s):`);
-        listar(nuevos);
-      }
-      if (desactualizados.length) {
-        console.log(`  ${desactualizados.length} outdated file(s):`);
-        listar(desactualizados);
-      }
-      if (enConflicto.length) {
-        console.log(
-          `\n  ⚠ ${enConflicto.length} of those are files you edited locally and have not uploaded.`,
-        );
-        console.log('    Updating will overwrite your local changes in:');
-        listar(enConflicto);
-      }
-
-      const ok = yes || (await confirm('\nDo you want to update them?', { defaultYes: true }));
-      if (!ok) {
-        console.log('Nothing was downloaded. The local folder is unchanged.');
-        setActiveSite(folder, cfg.envName);
-        return;
-      }
-
-      aBajar = [...nuevos, ...desactualizados];
-    }
+  try {
+    if (remoteFiles.length === 0) console.log('The remote folder is empty.');
+    if (force) console.log('--force: downloading everything again.');
+    console.log(`Downloading ${remoteFiles.length} file(s) -> ${siteDir}`);
 
     fs.mkdirSync(siteDir, { recursive: true });
-    const bloqueados = await descargar(client, remoteDir, siteDir, aBajar);
-    writeRemoteIndex(siteDir, indexar(remoteFiles, bloqueados, force ? {} : indiceAnterior));
+    const bloqueados = await descargar(client, remoteDir, siteDir, remoteFiles);
+    writeRemoteIndex(siteDir, indexar(remoteFiles, bloqueados, {}));
     avisarBloqueados(bloqueados);
   } finally {
     await client.end();
   }
 
-  // Lo que acabamos de bajar es la base para detectar cambios después
+  // Lo que acabamos de bajar es la base para detectar cambios despues
   writeManifest(siteDir, buildHashes(siteDir, cfg.ignore));
-  setActiveSite(folder, cfg.envName);
-  console.log(`\nDone. Active site: ${cfg.envName}/${folder}`);
-  console.log(`Local folder: ${siteDir}`);
-  console.log('Next step: node src/cli.js dev');
+  console.log(`\nDone. Local folder: ${siteDir}`);
+  console.log(`Next step: ${hint(cfg, 'dev', site)}`);
+}
+
+// pull: compara el sitio local contra el servidor y, si hay cambios, ofrece
+// bajarlos. Con --check solo informa y no baja nada.
+export async function pullSite(cfg, site, { yes = false, check = false } = {}) {
+  const siteDir = siteDirFor(cfg, site);
+  if (!yaBajado(siteDir)) {
+    throw new Error(`${site} is not downloaded yet. Run: ${hint(cfg, 'init', site)}`);
+  }
+
+  encabezado(cfg, site);
+  const indiceAnterior = readRemoteIndex(siteDir);
+  const manifest = readManifest(siteDir);
+  const { client, remoteDir, remoteFiles } = await abrirRemoto(cfg, site);
+
+  try {
+    const { nuevos, desactualizados, enConflicto } = classify(
+      remoteFiles,
+      siteDir,
+      indiceAnterior,
+      manifest,
+    );
+
+    if (nuevos.length === 0 && desactualizados.length === 0) {
+      console.log(`Up to date with the server (${remoteFiles.length} file(s)).`);
+      writeRemoteIndex(siteDir, indexar(remoteFiles, [], indiceAnterior));
+      return;
+    }
+
+    console.log('\nThe server has changes:');
+    if (nuevos.length) {
+      console.log(`  ${nuevos.length} new file(s):`);
+      listar(nuevos);
+    }
+    if (desactualizados.length) {
+      console.log(`  ${desactualizados.length} outdated file(s):`);
+      listar(desactualizados);
+    }
+    if (enConflicto.length) {
+      console.log(
+        `\n  \u26a0 ${enConflicto.length} of those are files you edited locally and have not uploaded.`,
+      );
+      console.log('    Updating will overwrite your local changes in:');
+      listar(enConflicto);
+    }
+
+    if (check) {
+      console.log(`\n--check: nothing was downloaded. To bring them down: ${hint(cfg, 'pull', site)}`);
+      return;
+    }
+
+    const ok = yes || (await confirm('\nDo you want to update them?', { defaultYes: true }));
+    if (!ok) {
+      console.log('Nothing was downloaded. The local folder is unchanged.');
+      return;
+    }
+
+    const aBajar = [...nuevos, ...desactualizados];
+    const bloqueados = await descargar(client, remoteDir, siteDir, aBajar);
+    writeRemoteIndex(siteDir, indexar(remoteFiles, bloqueados, indiceAnterior));
+    avisarBloqueados(bloqueados);
+
+    // Solo se re-anotan los archivos que de verdad se bajaron. Reconstruir el
+    // manifiesto entero marcaria como sincronizados los archivos que editaste
+    // en local y todavia no subes, y upload ya no los vería.
+    const fallidos = new Set(bloqueados.map((b) => b.path));
+    const bajados = aBajar.filter((f) => !fallidos.has(f.path));
+    const hashes = { ...manifest };
+    for (const file of bajados) {
+      const localPath = path.join(siteDir, file.path.split('/').join(path.sep));
+      if (fs.existsSync(localPath)) hashes[file.path] = hashFile(localPath);
+    }
+    writeManifest(siteDir, hashes);
+
+    console.log(`\nDone: ${bajados.length} file(s) updated in ${siteDir}`);
+  } finally {
+    await client.end();
+  }
 }
 
 function indexar(remoteFiles, bloqueados = [], anterior = {}) {

@@ -1,6 +1,6 @@
 {
   "name": "sitesync",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "CLI para bajar un sitio por FTPS/SFTP, editarlo con recarga en vivo y subir solo los cambios",
   "type": "module",
   "bin": {
@@ -8,6 +8,7 @@
   },
   "scripts": {
     "init": "node src/cli.js init",
+    "pull": "node src/cli.js pull",
     "status": "node src/cli.js status",
     "dev": "node src/cli.js dev",
     "upload": "node src/cli.js upload"

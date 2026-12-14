@@ -1,8 +1,10 @@
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 import Fastify from 'fastify';
 import { watch } from 'chokidar';
-import { siteDirFor } from './config.js';
+import { siteDirFor, hint } from './config.js';
 import { INTERNAL_FILES } from './manifest.js';
 
 // Archivos que se tratan como página: se mandan como HTML y se les inyecta
@@ -55,11 +57,64 @@ const CLIENT_SCRIPT = `(() => {
   };
 })();`;
 
-export async function startDev(cfg, folder) {
+// Chrome se instala por usuario o por maquina, asi que hay que buscarlo en
+// los dos lados antes de rendirse y usar el navegador por defecto.
+function rutasDeChrome() {
+  if (process.platform !== 'win32') return [];
+  const bases = [
+    process.env.LOCALAPPDATA,
+    process.env.PROGRAMFILES,
+    process.env['PROGRAMFILES(X86)'],
+  ].filter(Boolean);
+  return bases.map((base) => path.join(base, 'Google', 'Chrome', 'Application', 'chrome.exe'));
+}
+
+function abrirNavegador(url) {
+  const chrome = rutasDeChrome().find((ruta) => fs.existsSync(ruta));
+  try {
+    if (chrome) {
+      spawn(chrome, ['--new-window', url], { detached: true, stdio: 'ignore' }).unref();
+      console.log('Opening Chrome...');
+      return;
+    }
+    const [cmd, args] =
+      process.platform === 'win32'
+        ? ['cmd', ['/c', 'start', '', url]]
+        : process.platform === 'darwin'
+          ? ['open', [url]]
+          : ['xdg-open', [url]];
+    spawn(cmd, args, { detached: true, stdio: 'ignore' }).unref();
+    console.log('Chrome was not found, opening the default browser instead.');
+  } catch (err) {
+    console.log(`Could not open the browser (${err.message}). Open ${url} yourself.`);
+  }
+}
+
+function puertoLibre(port) {
+  return new Promise((resolve) => {
+    const probe = net.createServer();
+    probe.once('error', () => resolve(false));
+    probe.once('listening', () => probe.close(() => resolve(true)));
+    probe.listen(port, '127.0.0.1');
+  });
+}
+
+// Con un sitio por comando es normal tener dos dev abiertos a la vez,
+// asi que el segundo se corre al siguiente puerto en vez de fallar.
+async function elegirPuerto(desde) {
+  for (let port = desde; port < desde + 10; port += 1) {
+    if (await puertoLibre(port)) return port;
+    console.log(`Port ${port} is busy.`);
+  }
+  throw new Error(`Ports ${desde}-${desde + 9} are all busy. Free one or pass --port.`);
+}
+
+export async function startDev(cfg, folder, { open = true, port } = {}) {
   const siteDir = siteDirFor(cfg, folder);
   if (!fs.existsSync(siteDir)) {
-    throw new Error(`${siteDir} does not exist. Run this first: node src/cli.js init ${folder}`);
+    throw new Error(`${folder} is not downloaded yet. Run: ${hint(cfg, 'init', folder)}`);
   }
+  console.log(`Site: ${cfg.envName}/${folder}   (${cfg.envLabel})`);
 
   const app = Fastify({ logger: false });
   const clients = new Set();
@@ -153,7 +208,12 @@ export async function startDev(cfg, folder) {
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
 
-  await app.listen({ port: cfg.devPort, host: '127.0.0.1' });
-  console.log(`Site "${folder}" is live at http://localhost:${cfg.devPort}`);
+  const elegido = await elegirPuerto(Number(port ?? cfg.devPort));
+  await app.listen({ port: elegido, host: '127.0.0.1' });
+
+  const url = `http://localhost:${elegido}`;
+  console.log(`Serving ${siteDir}`);
+  console.log(`Live at ${url}`);
+  if (open) abrirNavegador(url);
   console.log('Edit the files in the local folder; the browser refreshes itself. Ctrl+C to stop.');
 }

@@ -2,7 +2,7 @@
 
 A command-line tool for working on websites hosted on an FTP/SFTP server in real time.
 
-For a short walkthrough of the three commands in Spanish, see [tutorial.md](tutorial.md).
+For a short walkthrough in Spanish, see [tutorial.md](tutorial.md).
 
 ## Mission
 
@@ -19,11 +19,13 @@ Two environments ship configured out of the box, matching the FileZilla entries:
 
 Both are verified against the real servers.
 
-Every command takes the environment as its first argument:
+Every command takes the **site name**. The environment is not repeated on each
+call: it comes from where the site already is.
 
 ```powershell
-node src/cli.js init stage fedtraining1
-node src/cli.js init live  fedtraining1
+sitesync init fedtraining1          # a new site: stage, unless you say otherwise
+sitesync init fedtraining1 --live   # from production
+sitesync dev fedtraining1           # already downloaded, so it knows which one
 ```
 
 Each environment keeps its own local copy, so stage and live never mix:
@@ -34,14 +36,19 @@ sites/
 └── live/fedtraining1/
 ```
 
+If the same site is downloaded from both, the commands stop and ask for
+`--stage` or `--live` instead of guessing. `SITESYNC_DEFAULT_ENV` changes which
+one a brand-new site defaults to.
+
 ## What it does
 
 | Command | What it does |
 |---|---|
-| `init <live\|stage> <folder>` | Downloads a folder from that server. If it is already there, it checks what the server has changed and asks before updating. |
-| `dev [env] [folder]` | Starts a local server (default `http://localhost:3000`) that reloads the browser whenever you save a file. CSS changes reload only the stylesheet. |
-| `upload [env] [folder]` | Uploads only the files that changed since the last sync. Uploading to `live` always asks for confirmation. |
-| `status` | Shows the active site and how each environment is configured. |
+| `init <site>` | Downloads the site into `sites/<environment>/<site>`. If it is already there it stops and points at `pull`, so a download never silently overwrites your work. |
+| `dev <site>` | Serves the local copy (default `http://localhost:3000`), opens it in Chrome, and reloads the browser whenever you save a file. CSS changes reload only the stylesheet. |
+| `upload <site>` | Uploads only the files that changed since the last sync. Uploading to `live` always asks for confirmation. |
+| `pull <site>` | Compares the site against the server, lists what changed there, and downloads it after a Y/n. `--check` only reports. |
+| `status [site]` | Lists the sites you have downloaded and how each environment is configured. |
 
 ## Installation
 
@@ -96,6 +103,7 @@ Without `npm link`, `node src/cli.js <command>` does exactly the same, but only 
 | `LIVE_PROTOCOL`, `STAGE_PROTOCOL` | `ftps` (FTP with explicit TLS), `ftp` (no encryption) or `sftp` (over SSH) |
 | `LIVE_REMOTE_ROOT`, `STAGE_REMOTE_ROOT` | Server directory that holds the site folders |
 | `SITESYNC_LOCAL_ROOT` | Local directory where sites are stored (default `sites`) |
+| `SITESYNC_DEFAULT_ENV` | Environment used for a site that is not downloaded yet (default `stage`) |
 | `SITESYNC_DEV_PORT` | Port for the local dev server (default `3000`) |
 | `SITESYNC_BUILD_COMMAND` | Optional command run before uploading, e.g. `npm run build` |
 | `SITESYNC_IGNORE` | Comma-separated names that are never downloaded, uploaded, or watched |
@@ -146,29 +154,35 @@ Around 118 authorities means the Windows store is not being read; a version belo
 ## Usage
 
 ```powershell
-# 1. Download a folder (it becomes the active site)
-node src/cli.js init stage fedtraining1
+# 1. Download a site
+sitesync init fedtraining1
 
-# 2. Work live: open http://localhost:3000
-node src/cli.js dev
+# 2. Work on it: serves it locally and opens Chrome
+sitesync dev fedtraining1
 
-# 3. Upload only what changed
-node src/cli.js upload
+# 3. Upload only what you changed
+sitesync upload fedtraining1
+
+# 4. Check it against the server whenever you come back to it
+sitesync pull fedtraining1
 ```
 
-`init` records the folder it just downloaded in `state.json` as the **active site**, and that is what `dev` and `upload` use when called with no arguments — so with several folders downloaded, a bare `dev` opens the one downloaded last; `status` prints which. Passing a folder overrides it for that run only, while re-running `init` on a folder you already have is what makes it active again:
+The site name is required on all four: nothing is remembered between calls, so a
+command never acts on a site you were not naming. Which environment it talks to
+is printed as the first line of every command:
 
-```powershell
-node src/cli.js dev stage              # stage, active folder
-node src/cli.js upload otro-sitio      # active environment, another folder
-node src/cli.js upload live fedtraining1
+```
+Site: stage/fedtraining1   (stage (testing))
 ```
 
-After `npm link` (see [the short `sitesync` command](#the-short-sitesync-command)) these same commands work as `sitesync init stage fedtraining1` from any directory.
+Without `npm link` (see [the short `sitesync` command](#the-short-sitesync-command)) the same commands are `node src/cli.js init fedtraining1`, from the project folder.
 
-### Running `init` on a folder you already have
+Two sites can be served at once: the second `dev` finds port 3000 busy and moves
+to 3001. `--port` picks one, and `--no-open` leaves the browser alone.
 
-`init` never overwrites blindly. It lists what the server changed and waits for an answer:
+### Checking a site against the server
+
+`pull` never overwrites blindly. It lists what the server changed and waits for an answer:
 
 ```
 Folder fedtraining1 already exists locally, but the server has changes:
@@ -185,18 +199,22 @@ Folder fedtraining1 already exists locally, but the server has changes:
 Do you want to update them? (Y/n)
 ```
 
-Press Enter (or `Y`) to download only those files; `N` leaves the local folder untouched. If nothing changed, it just says the folder is up to date.
+Press Enter (or `Y`) to download only those files; `N` leaves the local folder untouched. If nothing changed, it says `Up to date with the server`.
+
+Only the files it actually downloads are re-recorded in the manifest, so a file you edited locally and have not uploaded yet is still pending for `upload` afterwards.
 
 | Flag | Effect |
 |---|---|
 | `-y`, `--yes` | Answers `Y` automatically, for scripts |
-| `-f`, `--force` | Re-downloads everything without asking |
+| `-n`, `--check` | Reports what changed and downloads nothing |
+| `--force` (on `init`) | Downloads the whole site again from zero |
 
 ## How it works
 
-- **init** downloads the folder and writes two files inside it: `.sitesync-manifest.json`, a SHA-1 hash of every file as it was on the server, and `.sitesync-remote.json`, the size and date of every remote file at that moment. Comparing the server against `.sitesync-remote.json` is how it later knows what is outdated; comparing the local file against `.sitesync-manifest.json` is how it knows you edited it yourself.
+- **init** downloads the site and writes two files inside it: `.sitesync-manifest.json`, a SHA-1 hash of every file as it was on the server, and `.sitesync-remote.json`, the size and date of every remote file at that moment. Comparing the server against `.sitesync-remote.json` is how it later knows what is outdated; comparing the local file against `.sitesync-manifest.json` is how it knows you edited it yourself.
+- **pull** lists the files the server changed, marks the ones you also edited locally, and downloads only what you accept. It re-records just those files, so pending local edits stay pending for `upload`.
 - **dev** serves the local folder over HTTP and watches it for changes. A small script injected into each HTML page listens to a Server-Sent Events stream and reloads the page, or only the stylesheets when a `.css` file changes.
-- **upload** compares each local file's hash with the manifest and uploads only new or modified files. If `SITESYNC_BUILD_COMMAND` is set, it runs first. The manifest is updated after every upload, so an interrupted upload resumes where it stopped.
+- **upload** compares each local file's hash with the manifest and uploads only new or modified files. If `SITESYNC_BUILD_COMMAND` is set, it runs first. The manifest is updated after every upload, so an interrupted upload resumes where it stopped, and the remote index is refreshed for the uploaded files so the next `pull` does not report them as changed on the server.
 
 ## Project layout
 
@@ -205,11 +223,11 @@ sitesync/
 ├── src/
 │   ├── cli.js        # command definitions (commander)
 │   ├── env.js        # reads .env
-│   ├── config.js     # environments (live/stage), active-site state
+│   ├── config.js     # environments (live/stage), site and environment resolution
 │   ├── transfer.js   # FTP/FTPS (basic-ftp) and SFTP (ssh2-sftp-client)
 │   ├── manifest.js   # file hashing, remote index, change detection
 │   ├── prompt.js     # Y/n questions
-│   ├── init.js       # init command
+│   ├── sync.js       # init and pull commands
 │   ├── dev.js        # local server, live reload, file watcher (Fastify, chokidar)
 │   └── upload.js     # upload command
 ├── .env.example

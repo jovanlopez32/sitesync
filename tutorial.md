@@ -1,6 +1,19 @@
 # sitesync — guía rápida
 
-Tres comandos: `init` baja un sitio, `dev` lo sirve en local con recarga automática, `upload` sube solo lo que cambiaste.
+Cuatro comandos, y **todos llevan el nombre del sitio**:
+
+```powershell
+sitesync init fedtraining3      # bajarlo
+sitesync dev fedtraining3       # trabajarlo en vivo (abre Chrome)
+sitesync upload fedtraining3    # subir lo que cambiaste
+sitesync pull fedtraining3      # ver si el servidor tiene cambios
+```
+
+No hay sitio "activo" ni nada que se quede guardado entre comandos: cada uno actúa sobre el sitio que le nombras, y lo primero que imprime es cuál es.
+
+```
+Site: stage/fedtraining3   (stage (testing))
+```
 
 ## 0. Instalar (una sola vez)
 
@@ -36,7 +49,7 @@ Para comprobarlo, sal de la carpeta del proyecto y corre:
 cd C:\; sitesync status
 ```
 
-Si imprime los dos entornos, listo: **`sitesync` funciona desde cualquier carpeta**.
+Si imprime los sitios y los dos entornos, listo: **`sitesync` funciona desde cualquier carpeta**.
 
 ### Si dice que no reconoce el comando
 
@@ -62,13 +75,11 @@ Cierra PowerShell y ábrelo de nuevo para que tome el cambio.
 
 ### La forma larga, sin instalar nada
 
-`node src/cli.js ...` hace exactamente lo mismo y funciona aunque nadie haya corrido `npm link`, pero hay que estar parado en la carpeta del proyecto:
+`node src/cli.js <comando>` hace exactamente lo mismo y funciona aunque nadie haya corrido `npm link`, pero hay que estar parado en la carpeta del proyecto:
 
 ```powershell
 cd "C:\Users\jorge.linan\OneDrive - LeadVenture\Documents\sitesync\sitesync"; node src/cli.js status
 ```
-
-Esa es la que imprime la herramienta en sus mensajes, porque funciona siempre. En esta guía uso la corta.
 
 ### Para quitar el enlace
 
@@ -79,15 +90,60 @@ npm unlink -g sitesync
 ## 1. Bajar un sitio
 
 ```powershell
-sitesync init stage fedtraining3
+sitesync init fedtraining3
 ```
 
-`stage` o `live`, y luego el nombre de la carpeta en el servidor. Queda en `sites\stage\fedtraining3\` y pasa a ser el **sitio activo**.
+El nombre es el de la carpeta en el servidor. Queda en `sites\stage\fedtraining3\`.
 
-Si la carpeta ya está, no sobrescribe a ciegas: compara contra el servidor y pregunta.
+Si el sitio **ya está bajado**, `init` no hace nada y te manda al comando correcto, para que una descarga nunca se lleve por delante tu trabajo:
 
 ```
-Folder fedtraining3 already exists locally, but the server has changes:
+Error: fedtraining3 is already downloaded in ...\sites\stage\fedtraining3
+  To check it against the server:  sitesync pull fedtraining3
+  To download it again from zero:  sitesync init fedtraining3 --force
+```
+
+## 2. Trabajar en vivo
+
+```powershell
+sitesync dev fedtraining3
+```
+
+Levanta `http://localhost:3000` y **abre Chrome solo**. Guardas un archivo y el navegador se recarga; si es `.css`, recarga solo el estilo y no pierdes el scroll. `Ctrl+C` para salir.
+
+Puedes tener dos sitios abiertos a la vez: el segundo `dev` ve el 3000 ocupado y se pasa al 3001.
+
+| Opción | Para qué |
+|---|---|
+| `-p 3005` | Usar otro puerto |
+| `--no-open` | No abrir el navegador |
+
+**Esto no ejecuta ASP.** Los sitios de ARI son Classic ASP, así que `index.asp` llega al navegador tal cual, con los `<!--#include-->` sin resolver, y se ve casi vacío. Sirve para CSS, LESS, JS e imágenes; para ver la página armada, hay que verla en el servidor.
+
+## 3. Subir los cambios
+
+```powershell
+sitesync upload fedtraining3
+```
+
+Sube **solo** lo que cambió desde la última sincronización, comparando hashes. Si no cambiaste nada, dice `Nothing to upload.`
+
+Subir a **live** siempre pide confirmación, y ahí el default es `N`:
+
+```
+This uploads to PRODUCTION. Continue? (y/N)
+```
+
+## 4. Ver si el servidor tiene cambios
+
+```powershell
+sitesync pull fedtraining3
+```
+
+Compara tu copia contra el servidor y, si alguien movió algo allá, lo lista y pregunta:
+
+```
+The server has changes:
   1 new file(s):
    - nuevo.js
   2 outdated file(s):
@@ -97,7 +153,7 @@ Folder fedtraining3 already exists locally, but the server has changes:
 Do you want to update them? (Y/n)
 ```
 
-Enter o `Y` baja **solo** esos archivos. `N` deja lo local intacto. Si no hay nada nuevo, dice `is already here and up to date` y no toca nada.
+Enter o `Y` baja **solo** esos archivos. `N` deja lo local intacto. Si no hay nada, dice `Up to date with the server`.
 
 Si editaste algo en local y el servidor también lo cambió, avisa antes de pisarlo:
 
@@ -109,92 +165,49 @@ Si editaste algo en local y el servidor también lo cambió, avisa antes de pisa
 
 | Opción | Para qué |
 |---|---|
-| `-y` | Responde `Y` solo, sin preguntar (para scripts) |
-| `-f` | Rebaja todo desde cero, sin preguntar |
+| `-n` | Solo informa, no baja nada |
+| `-y` | Responde `Y` solo, sin preguntar |
 
-## Cuál sitio usan `dev` y `upload`
-
-`init` anota el último sitio que bajaste en `state.json`, en la raíz del proyecto:
-
-```json
-{
-  "activeSite": "fedtraining3",
-  "activeEnv": "stage"
-}
-```
-
-Eso es el **sitio activo**, y es lo que usan `dev` y `upload` cuando los corres sin argumentos. Si tienes bajados `fedtraining1`, `2` y `3`, `sitesync dev` a secas abre **el que bajaste al último**, no el 1 ni el 2. Para ver cuál es antes de arrancar:
+## 5. Ver qué tienes bajado
 
 ```powershell
 sitesync status
 ```
 
-La primera línea dice `Active site: stage/fedtraining3`.
+```
+Sites downloaded in ...\sites
+  live   (none)
+  stage  fedtraining1, fedtraining2, fedtraining3
+```
 
-Para trabajar en otro hay dos caminos, y la diferencia importa:
+Y `sitesync status fedtraining3` te dice de qué entorno es y en qué carpeta local está.
+
+## stage y live
+
+El entorno **no se repite en cada comando**: sale de dónde está ya el sitio. Lo que bajaste de stage vive en `sites\stage\<sitio>` y lo de live en `sites\live\<sitio>`, así que nunca se pisan aunque la carpeta se llame igual.
+
+- Sitio nuevo, sin bajar → **stage** (se cambia con `SITESYNC_DEFAULT_ENV` en el `.env`).
+- Sitio ya bajado → el entorno de donde lo bajaste.
+- Bajado en los dos → el comando se detiene y pide `--stage` o `--live`.
+
+Para traer uno desde producción:
 
 ```powershell
-sitesync dev fedtraining1
+sitesync init fedtraining3 --live
 ```
 
-Le pasas la carpeta y la usa **solo en esa corrida**. El sitio activo sigue siendo el 3, así que el siguiente `sitesync upload` sin argumentos sube el 3. Sirve para una revisada rápida.
-
-```powershell
-sitesync init stage fedtraining1
-```
-
-Esto sí **cambia el sitio activo** al 1, y de ahí en adelante `dev` y `upload` ya apuntan ahí. Como la carpeta ya está bajada no vuelve a descargar todo: compara contra el servidor y, si no hay cambios, dice `is already here and up to date`. Esta es la forma de cambiarte de sitio de verdad.
-
-El entorno funciona igual, y las copias nunca se pisan: lo de stage vive en `sites\stage\<sitio>` y lo de live en `sites\live\<sitio>`, aunque la carpeta se llame igual en los dos.
-
-## 2. Trabajar en vivo
-
-```powershell
-sitesync dev
-```
-
-Abre `http://localhost:3000`. Guardas un archivo y el navegador se recarga; si es `.css`, recarga solo el estilo y no pierdes el scroll. `Ctrl+C` para salir.
-
-**Esto no ejecuta ASP.** Los sitios de ARI son Classic ASP, así que `index.asp` llega al navegador tal cual, con los `<!--#include-->` sin resolver, y se ve casi vacío. Sirve para CSS, LESS, JS e imágenes; para ver la página armada, hay que verla en el servidor.
-
-## 3. Subir los cambios
-
-```powershell
-sitesync upload
-```
-
-Sube **solo** lo que cambió desde la última sincronización, comparando hashes. Si no cambiaste nada, dice `Nothing to upload.`
-
-Subir a **live** siempre pide confirmación, y ahí el default es `N`:
-
-```
-This uploads to PRODUCTION. Continue? (y/N)
-```
-
-## 4. Ver cómo está todo
-
-```powershell
-sitesync status
-```
-
-Muestra el sitio activo y la configuración de cada entorno (host, protocolo, usuario, ruta remota).
-
-## Atajos
-
-El entorno y la carpeta se pueden pasar en cualquier orden, o solo uno de los dos:
-
-```powershell
-sitesync dev stage              # stage, carpeta activa
-sitesync upload otro-sitio      # entorno activo, otra carpeta
-sitesync upload live fedtraining3
-```
+De ahí en adelante `sitesync dev fedtraining3` ya sabe que ese es de live, sin repetir la bandera.
 
 ## Si algo falla
 
 | Mensaje | Qué pasa |
 |---|---|
-| `sitesync : The term 'sitesync' is not recognized` | Estás en otra máquina, o se perdió el enlace. Corre `npm link` dentro de la carpeta `sitesync`, o usa `node src/cli.js ...` |
-| `Remote folder /stage/x does not exist` | El nombre de la carpeta está mal, o es el entorno equivocado (`live` cuelga de `/WebSites`, `stage` de `/stage`) |
+| `sitesync : The term 'sitesync' is not recognized` | Estás en otra máquina, o se perdió el enlace. Mira la sección 0 |
+| `error: missing required argument 'site'` | Falta el nombre del sitio: `sitesync dev fedtraining3` |
+| `fedtraining3 is already downloaded in ...` | Para actualizarlo usa `pull`, no `init` |
+| `fedtraining3 is not downloaded yet` | Primero `sitesync init fedtraining3` |
+| `Remote folder /stage/x does not exist` | El nombre está mal, o es el entorno equivocado (`live` cuelga de `/WebSites`, `stage` de `/stage`) |
+| `is downloaded from both environments` | Lo tienes de stage y de live: agrega `--stage` o `--live` |
 | `unable to get local issuer certificate` | El Node de esa terminal no lee el almacén de Windows. Ya viene resuelto con `ca/ari-ca.pem`; si reaparece, mira la sección de TLS del README |
 | `550 This file is banned on server!` | El servidor no deja bajar ese archivo (`web.config`). No es un error: se salta y sigue con el resto |
 | `Missing in ...\.env: STAGE_PASSWORD` | Falta la contraseña en el `.env` |

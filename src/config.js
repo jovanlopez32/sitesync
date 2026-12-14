@@ -5,7 +5,6 @@ import { loadEnv, ROOT, ENV_PATH } from './env.js';
 export { ROOT };
 
 const CONFIG_PATH = path.join(ROOT, 'config.json');
-const STATE_PATH = path.join(ROOT, 'state.json');
 
 // Entornos disponibles. Cada uno se configura en .env con su prefijo
 // (LIVE_HOST, STAGE_HOST, ...). Los valores de aquí son solo el default,
@@ -34,6 +33,10 @@ export const ENVIRONMENTS = {
 };
 
 export const ENVIRONMENT_NAMES = Object.keys(ENVIRONMENTS);
+
+// Entorno que se usa cuando el sitio no esta bajado y nadie dijo cual.
+// Se trabaja en stage, asi que subir a produccion nunca pasa por descuido.
+export const DEFAULT_ENVIRONMENT = 'stage';
 
 const GENERAL_DEFAULTS = {
   localRoot: 'sites',
@@ -68,11 +71,9 @@ function readLegacyConfig() {
 }
 
 export function resolveEnvName(envArg) {
-  const name = (envArg ?? readState().activeEnv ?? '').toLowerCase();
+  const name = String(envArg ?? '').toLowerCase();
   if (!name) {
-    throw new Error(
-      `No active environment. Run: node src/cli.js init <${ENVIRONMENT_NAMES.join('|')}> <folder>`,
-    );
+    throw new Error(`Missing environment. Valid environments: ${ENVIRONMENT_NAMES.join(', ')}`);
   }
   if (!ENVIRONMENTS[name]) {
     throw new Error(
@@ -152,37 +153,89 @@ export function loadConfig(envName) {
   return cfg;
 }
 
-export function readState() {
-  if (!fs.existsSync(STATE_PATH)) return {};
-  try {
-    return JSON.parse(fs.readFileSync(STATE_PATH, 'utf8'));
-  } catch {
-    return {};
-  }
+// --- Sitios locales --------------------------------------------------------
+// La carpeta de sitios no depende del entorno, asi que se puede averiguar sin
+// cargar la configuracion entera (que exige usuario y contrasena en el .env).
+export function sitesRoot() {
+  const env = loadEnv();
+  const legacy = readLegacyConfig();
+  const dir = pick(env, 'SITESYNC_LOCAL_ROOT') ?? legacy.localRoot ?? GENERAL_DEFAULTS.localRoot;
+  return path.resolve(ROOT, dir);
 }
 
-export function setActiveSite(folder, envName) {
-  fs.writeFileSync(
-    STATE_PATH,
-    JSON.stringify({ activeSite: folder, activeEnv: envName }, null, 2),
-  );
-}
-
-export function resolveSiteName(folderArg) {
-  const name = folderArg ?? readState().activeSite;
-  if (!name) {
-    throw new Error(
-      `No active site. Run: node src/cli.js init <${ENVIRONMENT_NAMES.join('|')}> <folder>`,
-    );
-  }
+export function validateSiteName(name) {
+  if (!name) throw new Error('Missing site name. Example: sitesync init fedtraining3');
   // Evita rutas raras como ../algo o a/b
-  if (!/^[\w.-]+$/.test(name)) {
-    throw new Error(`Invalid folder name: "${name}"`);
+  if (!/^[\w.-]+$/.test(name)) throw new Error(`Invalid site name: "${name}"`);
+  return name;
+}
+
+// Cada sitio bajado vive en sites/<entorno>/<sitio>, asi que el entorno se
+// deduce de donde esta ya la carpeta. Si esta en los dos, hay que decirlo.
+export function environmentsHolding(site) {
+  const root = sitesRoot();
+  return ENVIRONMENT_NAMES.filter((name) => {
+    const dir = path.join(root, name, site);
+    return fs.existsSync(dir) && fs.readdirSync(dir).length > 0;
+  });
+}
+
+// El entorno por defecto, ya con el .env aplicado
+export function defaultEnvName() {
+  const env = loadEnv();
+  const name = String(pick(env, 'SITESYNC_DEFAULT_ENV') ?? DEFAULT_ENVIRONMENT).toLowerCase();
+  if (!ENVIRONMENTS[name]) {
+    throw new Error(
+      `SITESYNC_DEFAULT_ENV="${name}" is not a valid environment: ${ENVIRONMENT_NAMES.join(', ')}`,
+    );
   }
   return name;
 }
 
-// Cada entorno guarda el sitio en su propia carpeta: sites/<entorno>/<carpeta>
+// Un comando de ejemplo que no pierde el entorno: si el sitio esta en live,
+// el consejo tiene que traer --live, o manda a la persona a stage.
+export function hint(cfg, verbo, site, extra = '') {
+  const flag = cfg.envName === defaultEnvName() ? '' : ` --${cfg.envName}`;
+  return `sitesync ${verbo} ${site}${flag}${extra}`;
+}
+
+export function resolveEnvFor(site, opts = {}) {
+  const pedidos = ENVIRONMENT_NAMES.filter((name) => opts[name]);
+  if (pedidos.length > 1) {
+    throw new Error(`Pick one environment, not both: ${pedidos.map((n) => '--' + n).join(' ')}`);
+  }
+  if (pedidos.length === 1) return pedidos[0];
+
+  const donde = environmentsHolding(site);
+  if (donde.length === 1) return donde[0];
+  if (donde.length > 1) {
+    throw new Error(
+      `"${site}" is downloaded from both environments.\n` +
+        `  Say which one: ${donde.map((n) => '--' + n).join(' or ')}`,
+    );
+  }
+
+  return defaultEnvName();
+}
+
+// Que sitios hay bajados, por entorno
+export function localSites() {
+  const root = sitesRoot();
+  const out = {};
+  for (const name of ENVIRONMENT_NAMES) {
+    const dir = path.join(root, name);
+    out[name] = fs.existsSync(dir)
+      ? fs
+          .readdirSync(dir, { withFileTypes: true })
+          .filter((d) => d.isDirectory())
+          .map((d) => d.name)
+          .sort()
+      : [];
+  }
+  return out;
+}
+
+// Cada entorno guarda el sitio en su propia carpeta: sites/<entorno>/<sitio>
 export function siteDirFor(cfg, folder) {
   return path.join(cfg.localRoot, cfg.envName, folder);
 }

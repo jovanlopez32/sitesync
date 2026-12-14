@@ -1,14 +1,18 @@
 #!/usr/bin/env node
+import posix from 'node:path/posix';
 import { Command } from 'commander';
 import {
   loadConfig,
-  resolveSiteName,
-  readState,
+  resolveEnvFor,
+  validateSiteName,
+  localSites,
+  sitesRoot,
   siteDirFor,
   ENVIRONMENTS,
   ENVIRONMENT_NAMES,
+  DEFAULT_ENVIRONMENT,
 } from './config.js';
-import { initSite } from './init.js';
+import { initSite, pullSite } from './sync.js';
 import { startDev } from './dev.js';
 import { uploadSite } from './upload.js';
 
@@ -21,22 +25,17 @@ async function run(fn) {
   }
 }
 
-const ENV_LIST = ENVIRONMENT_NAMES.join('|');
-
-function esEntorno(value) {
-  return value !== undefined && ENVIRONMENT_NAMES.includes(String(value).toLowerCase());
+// Todos los comandos se usan igual: reciben el nombre del sitio, y el entorno
+// sale de donde ya este bajado (o de stage, si es la primera vez).
+function resolver(siteArg, opts) {
+  const site = validateSiteName(siteArg);
+  return { site, cfg: loadConfig(resolveEnvFor(site, opts)) };
 }
 
-// Permite escribir el entorno y la carpeta en cualquiera de estas formas:
-//   upload                  -> entorno y carpeta activos
-//   upload stage            -> entorno stage, carpeta activa
-//   upload mi-sitio         -> entorno activo, carpeta mi-sitio
-//   upload stage mi-sitio   -> ambos
-//   upload -e stage         -> igual que "upload stage"
-function resolveArgs(a, b, opts = {}) {
-  if (b !== undefined) return { env: a, folder: b };
-  if (esEntorno(a)) return { env: a, folder: undefined };
-  return { env: opts.env, folder: a };
+function conEntorno(command) {
+  return command
+    .option('--stage', 'use the stage (testing) environment')
+    .option('--live', 'use the live (production) environment');
 }
 
 const program = new Command();
@@ -44,82 +43,127 @@ const program = new Command();
 program
   .name('sitesync')
   .description('Download a site over FTPS/SFTP, edit it with live reload, and upload only what changed')
-  .version('0.2.0');
+  .version('0.3.0')
+  .addHelpText(
+    'after',
+    `
+Every command takes the site name:
 
-program
-  .command('init')
-  .description('Download (or update) a folder from the server and make it the active site')
-  .argument('<environment>', `environment: ${ENV_LIST}`)
-  .argument('<folder>', 'folder inside remoteRoot, e.g. fedtraining1')
-  .option('-f, --force', 'download everything again, without asking')
-  .option('-y, --yes', 'answer Y automatically to "Do you want to update them?"')
-  .action((entorno, carpeta, opts) =>
-    run(() =>
-      initSite(loadConfig(entorno), resolveSiteName(carpeta), {
-        force: opts.force,
-        yes: opts.yes,
-      }),
-    ),
+  sitesync init fedtraining3      download it
+  sitesync dev fedtraining3       serve it locally and open Chrome
+  sitesync upload fedtraining3    upload what you changed
+  sitesync pull fedtraining3      check it against the server
+  sitesync status                 list what you have downloaded
+
+The environment comes from where the site already is (sites/stage or
+sites/live). A site that is not downloaded yet defaults to ${DEFAULT_ENVIRONMENT};
+pass --live to work against production.`,
   );
 
-program
-  .command('dev')
-  .description('Start the local server with live reload')
-  .argument('[environment]', `environment: ${ENV_LIST} (default: the active one)`)
-  .argument('[folder]', 'site to serve (default: the active one)')
-  .option('-e, --env <environment>', `environment: ${ENV_LIST}`)
-  .action((entorno, carpeta, opts) =>
-    run(() => {
-      const { env, folder } = resolveArgs(entorno, carpeta, opts);
-      const cfg = loadConfig(env);
-      return startDev(cfg, resolveSiteName(folder));
-    }),
-  );
+conEntorno(
+  program
+    .command('init')
+    .description('Download a site from the server into sites/<environment>/<site>')
+    .argument('<site>', 'folder name on the server, e.g. fedtraining3')
+    .option('-f, --force', 'download it again from zero, even if it is already here'),
+).action((site, opts) =>
+  run(() => {
+    const resuelto = resolver(site, opts);
+    return initSite(resuelto.cfg, resuelto.site, { force: opts.force });
+  }),
+);
 
-program
-  .command('upload')
-  .description('Upload only the files that changed')
-  .argument('[environment]', `environment: ${ENV_LIST} (default: the active one)`)
-  .argument('[folder]', 'site to upload (default: the active one)')
-  .option('-e, --env <environment>', `environment: ${ENV_LIST}`)
-  .option('-y, --yes', 'skip the confirmation when uploading to live')
-  .action((entorno, carpeta, opts) =>
-    run(() => {
-      const { env, folder } = resolveArgs(entorno, carpeta, opts);
-      const cfg = loadConfig(env);
-      return uploadSite(cfg, resolveSiteName(folder), { yes: opts.yes });
-    }),
-  );
+conEntorno(
+  program
+    .command('dev')
+    .description('Serve a site locally with live reload and open it in Chrome')
+    .argument('<site>', 'site to serve, e.g. fedtraining3')
+    .option('-p, --port <number>', 'port for the local server')
+    .option('--no-open', 'do not open the browser'),
+).action((site, opts) =>
+  run(() => {
+    const resuelto = resolver(site, opts);
+    return startDev(resuelto.cfg, resuelto.site, { open: opts.open, port: opts.port });
+  }),
+);
+
+conEntorno(
+  program
+    .command('upload')
+    .description('Upload only the files you changed in a site')
+    .argument('<site>', 'site to upload, e.g. fedtraining3')
+    .option('-y, --yes', 'skip the confirmation when uploading to live'),
+).action((site, opts) =>
+  run(() => {
+    const resuelto = resolver(site, opts);
+    return uploadSite(resuelto.cfg, resuelto.site, { yes: opts.yes });
+  }),
+);
+
+conEntorno(
+  program
+    .command('pull')
+    .description('Check a site against the server and download what changed there')
+    .argument('<site>', 'site to check, e.g. fedtraining3')
+    .option('-n, --check', 'only report what changed, download nothing')
+    .option('-y, --yes', 'answer Y automatically to "Do you want to update them?"'),
+).action((site, opts) =>
+  run(() => {
+    const resuelto = resolver(site, opts);
+    return pullSite(resuelto.cfg, resuelto.site, { yes: opts.yes, check: opts.check });
+  }),
+);
 
 program
   .command('status')
-  .description('Show the active site and how each environment is configured')
-  .action(() =>
+  .description('List the sites you have downloaded and how each environment is configured')
+  .argument('[site]', 'show just this site')
+  .action((site) =>
     run(() => {
-      const state = readState();
-      console.log(
-        state.activeSite
-          ? `Active site: ${state.activeEnv ?? '?'}/${state.activeSite}`
-          : 'No active site.',
-      );
+      const sites = localSites();
+
+      if (site) {
+        const name = validateSiteName(site);
+        const donde = ENVIRONMENT_NAMES.filter((env) => sites[env].includes(name));
+        if (donde.length === 0) {
+          console.log(`${name} is not downloaded. Run: sitesync init ${name}`);
+          return;
+        }
+        for (const env of donde) {
+          const cfg = loadConfig(env);
+          console.log(`${env}/${name}`);
+          console.log(`  local:  ${siteDirFor(cfg, name)}`);
+          console.log(`  remote: ${cfg.host}${posix.join(cfg.remoteRoot, name)}`);
+        }
+        if (donde.length > 1) {
+          console.log(`\nIt is downloaded from both, so commands need --${donde.join(' or --')}.`);
+        }
+        return;
+      }
+
+      console.log(`Sites downloaded in ${sitesRoot()}`);
+      let total = 0;
+      for (const env of ENVIRONMENT_NAMES) {
+        total += sites[env].length;
+        console.log(`  ${env.padEnd(6)} ${sites[env].length ? sites[env].join(', ') : '(none)'}`);
+      }
+      if (total === 0) console.log('\nNothing downloaded yet. Run: sitesync init <site>');
 
       console.log('\nEnvironments:');
-      for (const name of ENVIRONMENT_NAMES) {
-        const { label } = ENVIRONMENTS[name];
-        const marca = name === state.activeEnv ? '*' : ' ';
+      for (const env of ENVIRONMENT_NAMES) {
+        const { label } = ENVIRONMENTS[env];
+        const marca = env === DEFAULT_ENVIRONMENT ? '*' : ' ';
         try {
-          const cfg = loadConfig(name);
+          const cfg = loadConfig(env);
           console.log(
-            `${marca} ${name.padEnd(6)} ${label}\n` +
+            `${marca} ${env.padEnd(6)} ${label}\n` +
               `    ${cfg.protocol.toUpperCase()}  ${cfg.username}@${cfg.host}:${cfg.port}  remoteRoot=${cfg.remoteRoot}`,
           );
-          if (state.activeSite && name === state.activeEnv) {
-            console.log(`    local: ${siteDirFor(cfg, state.activeSite)}`);
-          }
         } catch (err) {
-          console.log(`${marca} ${name.padEnd(6)} ${label}\n    not configured: ${err.message}`);
+          console.log(`${marca} ${env.padEnd(6)} ${label}\n    not configured: ${err.message}`);
         }
       }
+      console.log('\n* default environment for a site that is not downloaded yet');
     }),
   );
 
