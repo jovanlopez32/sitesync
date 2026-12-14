@@ -40,7 +40,7 @@ const MIME = {
 // (o solo el CSS, si cambió un .css, para que no se pierda el estado).
 const CLIENT_SCRIPT = `(() => {
   const es = new EventSource('/__sitesync/events');
-  es.onopen = () => console.log('[sitesync] conectado');
+  es.onopen = () => console.log('[sitesync] connected');
   es.onmessage = (e) => {
     const msg = JSON.parse(e.data);
     if (msg.type === 'css') {
@@ -58,7 +58,7 @@ const CLIENT_SCRIPT = `(() => {
 export async function startDev(cfg, folder) {
   const siteDir = siteDirFor(cfg, folder);
   if (!fs.existsSync(siteDir)) {
-    throw new Error(`No existe ${siteDir}. Primero: sitesync init ${folder}`);
+    throw new Error(`${siteDir} does not exist. Run this first: node src/cli.js init ${folder}`);
   }
 
   const app = Fastify({ logger: false });
@@ -94,7 +94,7 @@ export async function startDev(cfg, folder) {
 
     // Evita salir de la carpeta del sitio
     if (!file.startsWith(siteDir)) {
-      return reply.code(403).send('Prohibido');
+      return reply.code(403).send('Forbidden');
     }
     if (fs.existsSync(file) && fs.statSync(file).isDirectory()) {
       const dir = file;
@@ -102,7 +102,7 @@ export async function startDev(cfg, folder) {
       file = path.join(dir, encontrado ?? INDEX_FILES[0]);
     }
     if (!fs.existsSync(file) || !fs.statSync(file).isFile() || INTERNAL_FILES.includes(path.basename(file))) {
-      return reply.code(404).type('text/plain; charset=utf-8').send('404 No encontrado');
+      return reply.code(404).type('text/plain; charset=utf-8').send('404 Not found');
     }
 
     const ext = path.extname(file).toLowerCase();
@@ -154,6 +154,6 @@ export async function startDev(cfg, folder) {
   process.on('SIGTERM', shutdown);
 
   await app.listen({ port: cfg.devPort, host: '127.0.0.1' });
-  console.log(`Sitio "${folder}" en vivo: http://localhost:${cfg.devPort}`);
-  console.log('Edita los archivos en la carpeta local; el navegador se actualiza solo. Ctrl+C para salir.');
+  console.log(`Site "${folder}" is live at http://localhost:${cfg.devPort}`);
+  console.log('Edit the files in the local folder; the browser refreshes itself. Ctrl+C to stop.');
 }

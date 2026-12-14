@@ -12,7 +12,7 @@ const STATE_PATH = path.join(ROOT, 'state.json');
 // para que baste con poner usuario y contraseña en el .env.
 export const ENVIRONMENTS = {
   live: {
-    label: 'live (producción)',
+    label: 'live (production)',
     prefix: 'LIVE',
     defaults: {
       host: 'pdx-ftp-prd-001.ari.network',
@@ -22,7 +22,7 @@ export const ENVIRONMENTS = {
     },
   },
   stage: {
-    label: 'stage (pruebas)',
+    label: 'stage (testing)',
     prefix: 'STAGE',
     defaults: {
       host: 'pdx-ftp-stg-001.ari.network',
@@ -63,7 +63,7 @@ function readLegacyConfig() {
   try {
     return JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
   } catch (err) {
-    throw new Error(`config.json tiene un JSON inválido: ${err.message}`);
+    throw new Error(`config.json is not valid JSON: ${err.message}`);
   }
 }
 
@@ -71,12 +71,12 @@ export function resolveEnvName(envArg) {
   const name = (envArg ?? readState().activeEnv ?? '').toLowerCase();
   if (!name) {
     throw new Error(
-      `No hay entorno activo. Usa: sitesync init <${ENVIRONMENT_NAMES.join('|')}> <carpeta>`,
+      `No active environment. Run: node src/cli.js init <${ENVIRONMENT_NAMES.join('|')}> <folder>`,
     );
   }
   if (!ENVIRONMENTS[name]) {
     throw new Error(
-      `Entorno desconocido: "${envArg}". Entornos válidos: ${ENVIRONMENT_NAMES.join(', ')}`,
+      `Unknown environment: "${envArg}". Valid environments: ${ENVIRONMENT_NAMES.join(', ')}`,
     );
   }
   return name;
@@ -96,7 +96,7 @@ export function loadConfig(envName) {
   ).toLowerCase();
 
   if (!['ftps', 'ftp', 'sftp'].includes(protocol)) {
-    throw new Error(`Protocolo no soportado: "${protocol}". Usa ftps, ftp o sftp.`);
+    throw new Error(`Unsupported protocol: "${protocol}". Use ftps, ftp or sftp.`);
   }
 
   const cfg = {
@@ -137,14 +137,14 @@ export function loadConfig(envName) {
 
   const falta = [];
   if (!cfg.host) falta.push(`${prefix}_HOST`);
-  if (!cfg.username) falta.push(`${prefix}_USER (o SITESYNC_USER)`);
+  if (!cfg.username) falta.push(`${prefix}_USER (or SITESYNC_USER)`);
   if (!cfg.password && !cfg.privateKeyPath) {
-    falta.push(`${prefix}_PASSWORD (o SITESYNC_PASSWORD)`);
+    falta.push(`${prefix}_PASSWORD (or SITESYNC_PASSWORD)`);
   }
   if (falta.length) {
     const pista = fs.existsSync(ENV_PATH)
-      ? `Falta en ${ENV_PATH}: ${falta.join(', ')}`
-      : `No existe ${ENV_PATH}. Copia .env.example a .env y llena: ${falta.join(', ')}`;
+      ? `Missing in ${ENV_PATH}: ${falta.join(', ')}`
+      : `${ENV_PATH} does not exist. Copy .env.example to .env and fill in: ${falta.join(', ')}`;
     throw new Error(pista);
   }
 
@@ -172,12 +172,12 @@ export function resolveSiteName(folderArg) {
   const name = folderArg ?? readState().activeSite;
   if (!name) {
     throw new Error(
-      `No hay sitio activo. Usa: sitesync init <${ENVIRONMENT_NAMES.join('|')}> <carpeta>`,
+      `No active site. Run: node src/cli.js init <${ENVIRONMENT_NAMES.join('|')}> <folder>`,
     );
   }
   // Evita rutas raras como ../algo o a/b
   if (!/^[\w.-]+$/.test(name)) {
-    throw new Error(`Nombre de carpeta inválido: "${name}"`);
+    throw new Error(`Invalid folder name: "${name}"`);
   }
   return name;
 }

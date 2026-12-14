@@ -11,11 +11,11 @@ import { confirm } from './prompt.js';
 export async function uploadSite(cfg, folder, { yes = false } = {}) {
   const siteDir = siteDirFor(cfg, folder);
   if (!fs.existsSync(siteDir)) {
-    throw new Error(`No existe ${siteDir}. Primero: sitesync init ${cfg.envName} ${folder}`);
+    throw new Error(`${siteDir} does not exist. Run this first: node src/cli.js init ${cfg.envName} ${folder}`);
   }
 
   if (cfg.buildCommand) {
-    console.log(`Ejecutando build: ${cfg.buildCommand}`);
+    console.log(`Running build: ${cfg.buildCommand}`);
     execSync(cfg.buildCommand, { cwd: siteDir, stdio: 'inherit' });
   }
 
@@ -24,20 +24,20 @@ export async function uploadSite(cfg, folder, { yes = false } = {}) {
   const changed = Object.keys(current).filter((rel) => previous[rel] !== current[rel]);
 
   if (changed.length === 0) {
-    console.log('No hay cambios que subir.');
+    console.log('Nothing to upload.');
     return;
   }
 
-  console.log(`Entorno: ${cfg.envLabel}`);
-  console.log(`${changed.length} archivo(s) para subir a ${cfg.host}${posix.join(cfg.remoteRoot, folder)}:`);
+  console.log(`Environment: ${cfg.envLabel}`);
+  console.log(`${changed.length} file(s) to upload to ${cfg.host}${posix.join(cfg.remoteRoot, folder)}:`);
   for (const rel of changed.slice(0, 15)) console.log(`   - ${rel}`);
-  if (changed.length > 15) console.log(`   ... y ${changed.length - 15} más`);
+  if (changed.length > 15) console.log(`   ... and ${changed.length - 15} more`);
 
   // Subir a producción se confirma siempre, salvo que se pase --yes
   if (cfg.envName === 'live' && !yes) {
-    const ok = await confirm('\nEsto sube a PRODUCCIÓN. ¿Continuar?', { defaultYes: false });
+    const ok = await confirm('\nThis uploads to PRODUCTION. Continue?', { defaultYes: false });
     if (!ok) {
-      console.log('Cancelado. No se subió nada.');
+      console.log('Cancelled. Nothing was uploaded.');
       return;
     }
   }
@@ -68,5 +68,5 @@ export async function uploadSite(cfg, folder, { yes = false } = {}) {
     await client.end();
   }
 
-  console.log(`Listo: ${changed.length} archivo(s) subidos a ${cfg.envName}.`);
+  console.log(`Done: ${changed.length} file(s) uploaded to ${cfg.envName}.`);
 }

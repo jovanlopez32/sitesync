@@ -2,6 +2,8 @@
 
 A command-line tool for working on websites hosted on an FTP/SFTP server in real time.
 
+For a short walkthrough of the three commands in Spanish, see [tutorial.md](tutorial.md).
+
 ## Mission
 
 Editing a site directly on an FTP server is slow: every change means saving, uploading, and reloading the remote page to see the result. **sitesync** removes that loop. You pull a site once, preview every change instantly in a local live-reload server, and push only the files that actually changed.

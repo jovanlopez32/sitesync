@@ -125,13 +125,13 @@ export async function connect(cfg) {
       /certificate|self.signed|unable to (verify|get local issuer)/i.test(err.message);
 
     const extra = esProblemaDeCertificado
-      ? '\nNode no reconoce quién firmó el certificado del servidor. Dos salidas, de mejor a peor:' +
-        `\n  1. Exporta la CA de tu empresa a un .pem y apúntalo con ${prefijo}_CA_FILE (ver README).` +
-        `\n  2. Como último recurso, ${prefijo}_REJECT_UNAUTHORIZED=false (deja de verificar el certificado).`
+      ? '\nNode does not recognise who signed the server certificate. Two ways out, best first:' +
+        `\n  1. Export your company CA to a .pem and point ${prefijo}_CA_FILE at it (see README).` +
+        `\n  2. As a last resort, ${prefijo}_REJECT_UNAUTHORIZED=false (stops verifying the certificate).`
       : '';
 
     throw new Error(
-      `No se pudo conectar a ${cfg.host}:${cfg.port} por ${cfg.protocol.toUpperCase()}: ${err.message}${extra}`,
+      `Could not connect to ${cfg.host}:${cfg.port} over ${cfg.protocol.toUpperCase()}: ${err.message}${extra}`,
     );
   }
 }

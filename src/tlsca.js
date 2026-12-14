@@ -25,14 +25,14 @@ export function buildSecureOptions(cfg) {
 
   const file = path.resolve(ROOT, cfg.caFile);
   if (!fs.existsSync(file)) {
-    throw new Error(`No existe el archivo de CA indicado en el .env: ${file}`);
+    throw new Error(`The CA file set in .env does not exist: ${file}`);
   }
 
   const pem = fs.readFileSync(file, 'utf8');
   const certs = pem.match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g);
   if (!certs || certs.length === 0) {
     throw new Error(
-      `${file} no contiene ningún certificado en formato PEM (debe empezar con -----BEGIN CERTIFICATE-----).`,
+      `${file} contains no PEM certificate (it must start with -----BEGIN CERTIFICATE-----).`,
     );
   }
 

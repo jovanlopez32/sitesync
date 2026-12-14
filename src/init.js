@@ -71,7 +71,7 @@ function classify(remoteFiles, siteDir, remoteIndex, manifest) {
 
 function listar(files, max = 15) {
   for (const file of files.slice(0, max)) console.log(`   - ${file.path}`);
-  if (files.length > max) console.log(`   ... y ${files.length - max} más`);
+  if (files.length > max) console.log(`   ... and ${files.length - max} more`);
 }
 
 async function descargar(client, remoteDir, siteDir, files) {
@@ -107,26 +107,26 @@ export async function initSite(cfg, folder, { force = false, yes = false } = {})
   const yaExiste = fs.existsSync(siteDir) && fs.readdirSync(siteDir).length > 0;
   const indiceAnterior = readRemoteIndex(siteDir);
 
-  console.log(`Entorno: ${cfg.envLabel}`);
-  console.log(`Conectando a ${cfg.host}:${cfg.port} por ${cfg.protocol.toUpperCase()}...`);
+  console.log(`Environment: ${cfg.envLabel}`);
+  console.log(`Connecting to ${cfg.host}:${cfg.port} over ${cfg.protocol.toUpperCase()}...`);
   const client = await connect(cfg);
 
   try {
     const tipo = await client.exists(remoteDir);
-    if (!tipo) throw new Error(`No existe la carpeta remota ${remoteDir}`);
-    if (tipo !== 'd') throw new Error(`${remoteDir} no es una carpeta`);
+    if (!tipo) throw new Error(`Remote folder ${remoteDir} does not exist`);
+    if (tipo !== 'd') throw new Error(`${remoteDir} is not a folder`);
 
-    console.log(`Leyendo ${remoteDir}...`);
+    console.log(`Reading ${remoteDir}...`);
     const remoteFiles = await listTree(client, remoteDir, cfg.ignore);
     if (remoteFiles.length === 0) {
-      console.log('La carpeta remota está vacía.');
+      console.log('The remote folder is empty.');
     }
 
     let aBajar;
 
     if (!yaExiste || force) {
-      if (force && yaExiste) console.log('--force: se vuelve a descargar todo.');
-      console.log(`Descargando ${remoteFiles.length} archivo(s) -> ${siteDir}`);
+      if (force && yaExiste) console.log('--force: downloading everything again.');
+      console.log(`Downloading ${remoteFiles.length} file(s) -> ${siteDir}`);
       aBajar = remoteFiles;
     } else {
       const manifest = readManifest(siteDir);
@@ -138,34 +138,34 @@ export async function initSite(cfg, folder, { force = false, yes = false } = {})
       );
 
       if (nuevos.length === 0 && desactualizados.length === 0) {
-        console.log(`La carpeta ${folder} ya está y está al día (${remoteFiles.length} archivo(s)).`);
+        console.log(`Folder ${folder} is already here and up to date (${remoteFiles.length} file(s)).`);
         setActiveSite(folder, cfg.envName);
         writeRemoteIndex(siteDir, indexar(remoteFiles, [], indiceAnterior));
-        console.log(`Sitio activo: ${cfg.envName}/${folder}`);
-        console.log('Siguiente paso: sitesync dev');
+        console.log(`Active site: ${cfg.envName}/${folder}`);
+        console.log('Next step: node src/cli.js dev');
         return;
       }
 
-      console.log(`\nLa carpeta ${folder} ya existe en local, pero el servidor tiene cambios:`);
+      console.log(`\nFolder ${folder} already exists locally, but the server has changes:`);
       if (nuevos.length) {
-        console.log(`  ${nuevos.length} archivo(s) nuevo(s):`);
+        console.log(`  ${nuevos.length} new file(s):`);
         listar(nuevos);
       }
       if (desactualizados.length) {
-        console.log(`  ${desactualizados.length} archivo(s) desactualizado(s):`);
+        console.log(`  ${desactualizados.length} outdated file(s):`);
         listar(desactualizados);
       }
       if (enConflicto.length) {
         console.log(
-          `\n  ⚠ ${enConflicto.length} de esos archivos los editaste en local y no los has subido.`,
+          `\n  ⚠ ${enConflicto.length} of those are files you edited locally and have not uploaded.`,
         );
-        console.log('    Si actualizas, se pierden tus cambios locales en:');
+        console.log('    Updating will overwrite your local changes in:');
         listar(enConflicto);
       }
 
-      const ok = yes || (await confirm('\n¿Quieres actualizarlos?', { defaultYes: true }));
+      const ok = yes || (await confirm('\nDo you want to update them?', { defaultYes: true }));
       if (!ok) {
-        console.log('No se descargó nada. La carpeta local queda igual.');
+        console.log('Nothing was downloaded. The local folder is unchanged.');
         setActiveSite(folder, cfg.envName);
         return;
       }
@@ -184,9 +184,9 @@ export async function initSite(cfg, folder, { force = false, yes = false } = {})
   // Lo que acabamos de bajar es la base para detectar cambios después
   writeManifest(siteDir, buildHashes(siteDir, cfg.ignore));
   setActiveSite(folder, cfg.envName);
-  console.log(`\nListo. Sitio activo: ${cfg.envName}/${folder}`);
-  console.log(`Carpeta local: ${siteDir}`);
-  console.log('Siguiente paso: sitesync dev');
+  console.log(`\nDone. Active site: ${cfg.envName}/${folder}`);
+  console.log(`Local folder: ${siteDir}`);
+  console.log('Next step: node src/cli.js dev');
 }
 
 function indexar(remoteFiles, bloqueados = [], anterior = {}) {
@@ -213,8 +213,8 @@ function indexar(remoteFiles, bloqueados = [], anterior = {}) {
 
 function avisarBloqueados(bloqueados) {
   if (bloqueados.length === 0) return;
-  console.log(`\n⚠ ${bloqueados.length} archivo(s) que el servidor no deja bajar:`);
+  console.log(`\n⚠ ${bloqueados.length} file(s) the server refuses to serve:`);
   for (const b of bloqueados.slice(0, 10)) console.log(`   - ${b.path}  (${b.message})`);
-  if (bloqueados.length > 10) console.log(`   ... y ${bloqueados.length - 10} más`);
-  console.log('  El resto del sitio sí se bajó. Esos archivos solo existen en el servidor.');
+  if (bloqueados.length > 10) console.log(`   ... and ${bloqueados.length - 10} more`);
+  console.log('  The rest of the site downloaded fine. Those files exist only on the server.');
 }

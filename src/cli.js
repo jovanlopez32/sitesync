@@ -43,16 +43,16 @@ const program = new Command();
 
 program
   .name('sitesync')
-  .description('Baja un sitio por FTPS/SFTP, lo edita con recarga en vivo y sube solo los cambios')
+  .description('Download a site over FTPS/SFTP, edit it with live reload, and upload only what changed')
   .version('0.2.0');
 
 program
   .command('init')
-  .description('Descarga (o actualiza) una carpeta del servidor y la deja como sitio activo')
-  .argument('<entorno>', `entorno: ${ENV_LIST}`)
-  .argument('<carpeta>', 'carpeta dentro de remoteRoot, p. ej. fedtraining1')
-  .option('-f, --force', 'vuelve a descargar todo, sin preguntar')
-  .option('-y, --yes', 'responde Y automáticamente a "¿quieres actualizarlos?"')
+  .description('Download (or update) a folder from the server and make it the active site')
+  .argument('<environment>', `environment: ${ENV_LIST}`)
+  .argument('<folder>', 'folder inside remoteRoot, e.g. fedtraining1')
+  .option('-f, --force', 'download everything again, without asking')
+  .option('-y, --yes', 'answer Y automatically to "Do you want to update them?"')
   .action((entorno, carpeta, opts) =>
     run(() =>
       initSite(loadConfig(entorno), resolveSiteName(carpeta), {
@@ -64,10 +64,10 @@ program
 
 program
   .command('dev')
-  .description('Levanta el servidor local con recarga en vivo')
-  .argument('[entorno]', `entorno: ${ENV_LIST} (por defecto, el activo)`)
-  .argument('[carpeta]', 'sitio a levantar (por defecto, el activo)')
-  .option('-e, --env <entorno>', `entorno: ${ENV_LIST}`)
+  .description('Start the local server with live reload')
+  .argument('[environment]', `environment: ${ENV_LIST} (default: the active one)`)
+  .argument('[folder]', 'site to serve (default: the active one)')
+  .option('-e, --env <environment>', `environment: ${ENV_LIST}`)
   .action((entorno, carpeta, opts) =>
     run(() => {
       const { env, folder } = resolveArgs(entorno, carpeta, opts);
@@ -78,11 +78,11 @@ program
 
 program
   .command('upload')
-  .description('Sube al servidor solo los archivos que cambiaron')
-  .argument('[entorno]', `entorno: ${ENV_LIST} (por defecto, el activo)`)
-  .argument('[carpeta]', 'sitio a subir (por defecto, el activo)')
-  .option('-e, --env <entorno>', `entorno: ${ENV_LIST}`)
-  .option('-y, --yes', 'no pide confirmación al subir a live')
+  .description('Upload only the files that changed')
+  .argument('[environment]', `environment: ${ENV_LIST} (default: the active one)`)
+  .argument('[folder]', 'site to upload (default: the active one)')
+  .option('-e, --env <environment>', `environment: ${ENV_LIST}`)
+  .option('-y, --yes', 'skip the confirmation when uploading to live')
   .action((entorno, carpeta, opts) =>
     run(() => {
       const { env, folder } = resolveArgs(entorno, carpeta, opts);
@@ -93,17 +93,17 @@ program
 
 program
   .command('status')
-  .description('Muestra el sitio activo y la configuración de cada entorno')
+  .description('Show the active site and how each environment is configured')
   .action(() =>
     run(() => {
       const state = readState();
       console.log(
         state.activeSite
-          ? `Sitio activo: ${state.activeEnv ?? '?'}/${state.activeSite}`
-          : 'No hay sitio activo.',
+          ? `Active site: ${state.activeEnv ?? '?'}/${state.activeSite}`
+          : 'No active site.',
       );
 
-      console.log('\nEntornos:');
+      console.log('\nEnvironments:');
       for (const name of ENVIRONMENT_NAMES) {
         const { label } = ENVIRONMENTS[name];
         const marca = name === state.activeEnv ? '*' : ' ';
@@ -117,7 +117,7 @@ program
             console.log(`    local: ${siteDirFor(cfg, state.activeSite)}`);
           }
         } catch (err) {
-          console.log(`${marca} ${name.padEnd(6)} ${label}\n    sin configurar: ${err.message}`);
+          console.log(`${marca} ${name.padEnd(6)} ${label}\n    not configured: ${err.message}`);
         }
       }
     }),

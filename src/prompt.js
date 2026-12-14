@@ -6,7 +6,7 @@ export async function confirm(question, { defaultYes = true } = {}) {
   const hint = defaultYes ? '(Y/n)' : '(y/N)';
 
   if (!process.stdin.isTTY) {
-    console.log(`${question} ${hint} -> ${defaultYes ? 'Y' : 'N'} (sin terminal interactiva)`);
+    console.log(`${question} ${hint} -> ${defaultYes ? 'Y' : 'N'} (no interactive terminal)`);
     return defaultYes;
   }
 
@@ -17,7 +17,7 @@ export async function confirm(question, { defaultYes = true } = {}) {
       if (answer === '') return defaultYes;
       if (['y', 'yes', 's', 'si', 'sí'].includes(answer)) return true;
       if (['n', 'no'].includes(answer)) return false;
-      console.log('Responde Y (sí) o N (no).');
+      console.log('Please answer Y (yes) or N (no).');
     }
   } finally {
     rl.close();
