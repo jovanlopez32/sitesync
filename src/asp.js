@@ -104,6 +104,8 @@ export async function renderAspPage(file, siteDir, endpoints = {}) {
     snippetsFallidos: [],
     featured: 0,
     featuredError: '',
+    slideshow: 0,
+    slideshowError: '',
   };
   const armado = resolver(file, siteDir, informe, 0, [file]);
   const conDatos = await aplicarShims(armado, endpoints, informe);

@@ -156,6 +156,7 @@ Backend-only blocks come from https://fedtraining1.clients.dealerspike.net
 |---|---|
 | `<%=txtRetriever("landing","Content1")%>` | `snippet-html.asp?page=landing&key=Content1` |
 | `<%Response.Write(RenderFeatured(oPromos,"invFeaturedElement"))%>` | `inventory-json.asp` |
+| `<%=GetSlideShowResponsive("Promo-SlideShow")%>` | `slideshow-html.asp?name=Promo-SlideShow` |
 
 El del inventario no solo trae los datos: arma el mismo markup que genera el servidor —el carrusel `#invFeaturedElement`, los slides de 4, las `li.featuredVehicle` con sus clases— para que el CSS del sitio lo tome sin tocar nada. Medido contra fedtraining4 real, la tarjeta mide **413×408 px en los dos**.
 
@@ -167,7 +168,9 @@ También se inyectan los `div` vacíos con que la plataforma mide el viewport (`
 sitesync dev fedtraining4 --endpoints https://fedtraining4.clients.dealerspike.net
 ```
 
-**Lo que sigue faltando** es el slideshow (hay `slideshow-html.asp`, pero la página no tiene dónde marcarlo: lo emiten los includes de `/src`) y el título, que viene de la base de datos.
+Las imágenes de esos fragmentos vienen con rutas relativas (`/images/slideshow/...`). Si los datos salen del **mismo** sitio que estás viendo, se dejan tal cual y manda tu copia local. Si vienen de otro, se apuntan a donde sí existen, porque en tu carpeta no están.
+
+**Lo que sigue faltando** es el título de la página, que sale de la base de datos, y los textos sueltos que la plataforma arma con otras funciones de `/src`.
 
 ## 3. Subir los cambios
 

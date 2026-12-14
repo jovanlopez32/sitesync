@@ -216,9 +216,12 @@ export async function startDev(
         snippetsFallidos,
         featured,
         featuredError,
+        slideshow,
+        slideshowError,
       } = await renderAspPage(file, siteDir, {
         fetchEndpoint: traerEndpoint,
         origen: origenEndpoints,
+        origenSitio: origen,
       });
       const rel = path.relative(siteDir, file).split(path.sep).join('/');
       console.log(
@@ -226,9 +229,11 @@ export async function startDev(
           (faltantes.length ? `, ${faltantes.length} not downloaded` : '') +
           (traidos.length ? `, ${traidos.length} snippet(s) from the endpoints` : '') +
           (snippetsFallidos.length ? `, ${snippetsFallidos.length} snippet(s) unavailable` : '') +
-          (featured ? `, ${featured} featured unit(s)` : ''),
+          (featured ? `, ${featured} featured unit(s)` : '') +
+          (slideshow ? `, ${slideshow} slideshow(s)` : ''),
       );
       if (featuredError) console.log(`        featured inventory: ${featuredError}`);
+      if (slideshowError) console.log(`        slideshow: ${slideshowError}`);
       for (const falta of faltantes) {
         if (avisados.has(falta)) continue;
         avisados.add(falta);

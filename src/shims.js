@@ -12,6 +12,9 @@ function bloqueCon(nombre) {
 }
 
 const TXT_RETRIEVER_RE = /<%\s*=\s*txtRetriever\s*\(\s*"([^"]*)"\s*,\s*"([^"]*)"\s*\)\s*%>/gi;
+const SLIDESHOW_RE = bloqueCon('GetSlideShowResponsive');
+const SLIDESHOW_NAME_RE = /GetSlideShowResponsive\s*\(\s*"([^"]*)"/i;
+const SLIDESHOW_POR_DEFECTO = 'Promo-SlideShow';
 const FEATURED_RE = bloqueCon('RenderFeatured');
 
 // RenderFeatured(oPromos, "invFeaturedElement"): el segundo argumento es el id
@@ -21,6 +24,17 @@ const FEATURED_ID_RE = /RenderFeatured\s*\(\s*[^,]*,\s*"([^"]*)"/i;
 // El servidor manda 12 unidades repartidas en slides de 4
 const UNIDADES_POR_DEFECTO = 12;
 const TARJETAS_POR_SLIDE = 4;
+
+// Los fragmentos vienen con rutas relativas (/images/slideshow/...). Si los
+// datos salen de OTRO sitio, esas rutas aqui no existen: hay que apuntarlas a
+// donde si estan. Cuando el origen es el mismo sitio no se tocan, para que tus
+// imagenes locales sigan mandando.
+function absolutizar(html, base) {
+  if (!base) return html;
+  return html
+    .replace(/\s(src|data-src|poster)="\/(?!\/)/gi, (match, attr) => ` ${attr}="${base}/`)
+    .replace(/url\(\s*(['"]?)\/(?!\/)/gi, (match, comilla) => `url(${comilla}${base}/`);
+}
 
 function escapar(valor) {
   return String(valor ?? '')
@@ -99,7 +113,35 @@ function carrusel(unidades, id, origen) {
 }
 
 // Los textos del CMS: <%=txtRetriever("pagina","clave")%> -> snippet-html.asp
-async function rellenarSnippets(html, fetchEndpoint, informe) {
+// El slideshow: GetSlideShowResponsive("Promo-SlideShow") -> slideshow-html.asp
+async function rellenarSlideshow(html, fetchEndpoint, base, informe) {
+  const bloques = html.match(SLIDESHOW_RE);
+  if (!bloques) return html;
+
+  const nombres = bloques.map(
+    (bloque) => bloque.match(SLIDESHOW_NAME_RE)?.[1] || SLIDESHOW_POR_DEFECTO,
+  );
+  const traidos = await Promise.all(
+    nombres.map((name) =>
+      fetchEndpoint(`/slideshow-html.asp?${new URLSearchParams({ name })}`).catch(() => null),
+    ),
+  );
+
+  let i = 0;
+  return html.replace(SLIDESHOW_RE, (bloque) => {
+    const fragmento = traidos[i];
+    const name = nombres[i];
+    i += 1;
+    if (fragmento == null || fragmento.trimStart().startsWith('{')) {
+      informe.slideshowError = `${name}: the endpoint did not return the slideshow`;
+      return bloque;
+    }
+    informe.slideshow += 1;
+    return absolutizar(fragmento, base);
+  });
+}
+
+async function rellenarSnippets(html, fetchEndpoint, base, informe) {
   const pedidos = [];
   html.replace(TXT_RETRIEVER_RE, (match, page, key) => {
     pedidos.push({ page, key });
@@ -124,7 +166,7 @@ async function rellenarSnippets(html, fetchEndpoint, informe) {
       return match;
     }
     informe.snippets.push(`${page}/${key}`);
-    return fragmento;
+    return absolutizar(fragmento, base);
   });
 }
 
@@ -162,9 +204,18 @@ async function rellenarDestacados(html, fetchEndpoint, origen, informe) {
   });
 }
 
-export async function aplicarShims(html, { fetchEndpoint, origen } = {}, informe) {
+export async function aplicarShims(
+  html,
+  { fetchEndpoint, origen, origenSitio } = {},
+  informe,
+) {
   if (!fetchEndpoint) return html;
-  let salida = await rellenarSnippets(html, fetchEndpoint, informe);
+
+  // Solo hay que reescribir rutas si los datos vienen de otro sitio
+  const base = origen && origen !== origenSitio ? origen : '';
+
+  let salida = await rellenarSnippets(html, fetchEndpoint, base, informe);
+  salida = await rellenarSlideshow(salida, fetchEndpoint, base, informe);
   salida = await rellenarDestacados(salida, fetchEndpoint, origen, informe);
   return salida;
 }
