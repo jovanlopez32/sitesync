@@ -87,17 +87,37 @@ A legacy `config.json` is still read if present, but `.env` overrides it.
 
 `remoteRoot` is the directory that contains the site folders. Both defaults were checked against the servers: `/stage` on stage (988 folders) and `/WebSites` on live (3114 folders). The two servers do **not** have the same layout, and a site that exists on stage is not necessarily on live. Adjust `STAGE_REMOTE_ROOT` or `LIVE_REMOTE_ROOT` in `.env` if that ever changes.
 
-### If TLS fails: "unable to get local issuer certificate"
+### TLS: the internal certificate authority
 
-The servers use an internal certificate authority (`OFFLINECA-ROOT-CA` → `ari-LVROCA01-CA`). Node 22 and later read the Windows certificate store, where that authority is already installed on a domain-joined machine, so normally this just works.
+The servers present a certificate issued by an internal authority (`OFFLINECA-ROOT-CA` → `ari-LVROCA01-CA` → `lvrosca01.ari.network Intermedate CA`). That authority is not in Node's bundled list; Node only finds it by reading the Windows certificate store, which it does from version 22.15 on, and only while that behaviour is enabled.
 
-If it ever fails, export the chain and point `.env` at it instead of turning verification off:
+When a Node process does **not** read the Windows store, every connection fails with:
+
+```
+unable to get local issuer certificate
+```
+
+That is reproducible on demand: `node --no-use-system-ca` drops Node from 308 trusted authorities to its own 118 and the error appears every single time. The same thing happens with a Node older than 22.15, or with `NODE_OPTIONS=--use-openssl-ca` set in a shell profile.
+
+So the chain is shipped with the tool instead of depending on that: `ca/ari-ca.pem` holds the root and the intermediates (exported from the Windows store), and `.env` points at it with `SITESYNC_CA_FILE=ca/ari-ca.pem`. They are **added** to whatever Node already trusts, never replacing it, so public certificates keep working. With that in place the connection succeeds even with the Windows store switched off.
+
+The file holds only public certificates — no keys — and is safe to commit.
+
+To regenerate it (if the authority is renewed, or on another machine):
 
 ```powershell
 mkdir ca; Get-ChildItem Cert:\LocalMachine\Root, Cert:\LocalMachine\CA | Where-Object { $_.Subject -match 'OFFLINECA-ROOT-CA|LVROCA01|lvrosca01' } | ForEach-Object { "-----BEGIN CERTIFICATE-----"; [Convert]::ToBase64String($_.RawData, 'InsertLineBreaks'); "-----END CERTIFICATE-----" } | Set-Content ca\ari-ca.pem -Encoding ascii
 ```
 
-Then set `SITESYNC_CA_FILE=ca/ari-ca.pem`. Those certificates are **added** to the ones Node already trusts, so nothing else breaks. Only if that fails too, fall back to `STAGE_REJECT_UNAUTHORIZED=false`, which stops verifying the certificate altogether.
+To check what a given shell does, run this where the error appears:
+
+```powershell
+node -v; (Get-Command node).Source; "NODE_OPTIONS=[$env:NODE_OPTIONS]"; node -p "require('node:tls').getCACertificates('default').length"
+```
+
+Around 118 authorities means the Windows store is not being read; a version below 22.15 means that Node cannot read it at all.
+
+`STAGE_REJECT_UNAUTHORIZED=false` remains as a last resort, but it stops verifying the certificate altogether and should not be needed.
 
 ## Usage
 
