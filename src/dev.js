@@ -8,7 +8,7 @@ import { siteDirFor, hint } from './config.js';
 import { INTERNAL_FILES, hashFile } from './manifest.js';
 import { renderAspPage } from './asp.js';
 import { proxyRequest, upstreamFor } from './proxy.js';
-import { compilarLess, tieneLess, archivoCss } from './styles.js';
+import { compilarLess, tieneLess, CSS_GENERADO } from './styles.js';
 
 // Archivos que se tratan como página: se mandan como HTML y se les inyecta
 // el script de recarga. OJO: el código de servidor (ASP, PHP) NO se ejecuta,
@@ -48,6 +48,8 @@ const CLIENT_SCRIPT = `(() => {
   es.onopen = () => console.log('[sitesync] connected');
 
   const CAJA = '__sitesync_error';
+  const AVISO = '__sitesync_aviso';
+
   function mostrarError(texto) {
     let caja = document.getElementById(CAJA);
     if (!caja) {
@@ -65,24 +67,69 @@ const CLIENT_SCRIPT = `(() => {
     document.getElementById(CAJA)?.remove();
   }
 
+  // Compilar el LESS de estos sitios tarda un par de segundos. Sin un aviso,
+  // parece que guardar no hizo nada: la pastilla aparece al guardar y se pone
+  // verde cuando el CSS nuevo ya esta en la pagina.
+  function aviso(texto, listo) {
+    let caja = document.getElementById(AVISO);
+    if (!caja) {
+      caja = document.createElement('div');
+      caja.id = AVISO;
+      caja.style.cssText =
+        'position:fixed;z-index:2147483646;right:14px;bottom:14px;padding:7px 13px;border-radius:999px;' +
+        'font:12px/1 ui-sans-serif,system-ui,sans-serif;color:#fff;background:#1f2937;' +
+        'box-shadow:0 2px 10px rgba(0,0,0,.3);transition:opacity .25s;pointer-events:none';
+      document.body.appendChild(caja);
+    }
+    clearTimeout(caja.dataset.t);
+    caja.textContent = texto;
+    caja.style.background = listo ? '#15803d' : '#1f2937';
+    caja.style.opacity = '1';
+    if (listo) caja.dataset.t = setTimeout(() => { caja.style.opacity = '0'; }, 1000);
+  }
+  function quitarAviso() {
+    const caja = document.getElementById(AVISO);
+    if (caja) { clearTimeout(caja.dataset.t); caja.remove(); }
+  }
+
+  function recargarCss() {
+    document.querySelectorAll('link[rel="stylesheet"]').forEach((link) => {
+      let url;
+      try { url = new URL(link.href, location.href); } catch (e) { return; }
+      // Las hojas del CDN no cambian: no tiene caso volver a pedirlas.
+      if (url.origin !== location.origin) return;
+      url.searchParams.set('_sync', Date.now());
+      const nuevo = link.cloneNode();
+      nuevo.href = url.toString();
+      // El viejo se quita cuando el nuevo ya cargo, para que no haya un
+      // parpadeo sin estilos en medio.
+      const quitar = () => link.remove();
+      nuevo.addEventListener('load', quitar, { once: true });
+      nuevo.addEventListener('error', quitar, { once: true });
+      link.after(nuevo);
+    });
+  }
+
   es.onmessage = (e) => {
     const msg = JSON.parse(e.data);
+    if (msg.type === 'building') {
+      aviso('compiling styles...');
+      return;
+    }
     if (msg.type === 'error') {
+      quitarAviso();
       mostrarError(msg.message);
       return;
     }
     if (msg.type === 'css') {
       quitarError();
-      document.querySelectorAll('link[rel="stylesheet"]').forEach((link) => {
-        const url = new URL(link.href);
-        url.searchParams.set('_sync', Date.now());
-        link.href = url.toString();
-      });
+      recargarCss();
+      aviso('styles updated', true);
       return;
     }
     location.reload();
   };
-})();`;
+})();`
 
 // Chrome se instala por usuario o por maquina, asi que hay que buscarlo en
 // los dos lados antes de rendirse y usar el navegador por defecto.
@@ -314,11 +361,6 @@ export async function startDev(
       const r = await compilarLess(siteDir);
       if (r.ok) {
         console.log(`[less] compiled in ${r.ms} ms -> ${r.archivo} (${r.bytes} bytes)`);
-        // El compilado es un archivo del sitio, asi que el vigilante tambien lo
-        // ve cambiar: se anota su huella aqui para no recargar dos veces.
-        try {
-          huellas.set(r.archivo, hashFile(archivoCss(siteDir)));
-        } catch {}
         broadcast({ type: 'css', file: rel });
       } else {
         const donde = r.donde ? `${r.donde}: ` : '';
@@ -334,16 +376,23 @@ export async function startDev(
   }
 
   function pedirCompilacion(rel) {
+    // El aviso sale de inmediato, antes de compilar: asi se ve que el guardado
+    // llego, aunque el CSS tarde un par de segundos en estar listo.
+    broadcast({ type: 'building', file: rel });
     if (compilando) {
       pendiente = rel;
       return;
     }
     clearTimeout(temporizador);
-    temporizador = setTimeout(() => compilarYAvisar(rel), 120);
+    temporizador = setTimeout(() => compilarYAvisar(rel), 50);
   }
 
   const onChange = (event) => async (file) => {
     const rel = path.relative(siteDir, file).split(path.sep).join('/');
+
+    // El CSS compilado lo escribe sitesync y ya se avisa al compilar: si el
+    // vigilante tambien avisara, el navegador pediria la hoja dos veces.
+    if (conLess && rel === CSS_GENERADO) return;
 
     if (event === 'unlink') {
       huellas.delete(rel);

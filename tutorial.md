@@ -147,7 +147,14 @@ LESS compiled: less/custom.less -> 758185 bytes, 125 import(s), 974 ms
 [less] compiled in 1598 ms (758184 bytes)
 ```
 
-No se recarga la página: el scroll y lo que tengas abierto se quedan donde están.
+No se recarga la página: el scroll y lo que tengas abierto se quedan donde están. La hoja nueva se mete al lado de la vieja y la vieja se quita cuando la nueva ya cargó, así que no hay parpadeo sin estilos.
+
+**No es instantáneo como Astro, y tiene razón de ser.** Astro recompila el archivito que tocaste; aquí `custom.less` arrastra los 2 MB del core de la plataforma (125 imports) y hay que rearmar los 760 KB de CSS completos. Medido en esta máquina: **el aviso sale a los 0.4 s del guardado y el estilo nuevo está en pantalla a los 2–3.5 s.** Por eso aparece una pastilla abajo a la derecha:
+
+- gris, `compiling styles...`, apenas guardas;
+- verde, `styles updated`, cuando el CSS ya está aplicado, y se desvanece sola.
+
+Si alguna vez tarda mucho más, casi siempre es que hay dos `dev` compilando a la vez o la máquina está ocupada.
 
 Si el LESS tiene un error no se cae nada. Se queda el CSS anterior y el error sale en una barra abajo del navegador, con archivo y línea:
 
