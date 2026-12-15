@@ -4,7 +4,7 @@
   "description": "CLI para bajar un sitio por FTPS/SFTP, editarlo con recarga en vivo y subir solo los cambios",
   "type": "module",
   "bin": {
-    "sitesync": "dist/cli.js"
+    "sitesync": "src/cli.ts"
   },
   "scripts": {
     "dev": "node --watch --watch-path=src src/cli.ts dev",
@@ -22,7 +22,7 @@
     "prepare": "npm run build"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=22.18"
   },
   "license": "UNLICENSED",
   "dependencies": {
@@ -39,6 +39,7 @@
     "typescript": "^7.0.2"
   },
   "files": [
+    "src",
     "dist",
     "README.md",
     ".env.example"

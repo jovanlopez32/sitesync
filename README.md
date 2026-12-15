@@ -70,10 +70,13 @@ with nothing to compile in between.
 `src/` and the dev server restarts itself on the same port, so a change to
 sitesync is live as soon as you save it.
 
-`npm run build` exists for one reason: `npm link` needs a plain `.js` entry point,
-so `npm install` compiles `dist/` once for the global `sitesync` command. If you
-use `npm link` and change the source, run `npm run build` to refresh it — or just
-use `npm run <command>`, which never touches `dist/`.
+The global `sitesync` command runs `src/cli.ts` directly, so it is always the
+code you just edited: there is no build step to remember and nothing to refresh
+after a change. That needs Node 22.18 or newer, which is what `engines` asks for.
+
+`npm run build` compiles `dist/` and is only there in case this is ever
+published to a registry, where shipping sources is not the done thing. Nothing
+in day-to-day use reads `dist/`.
 
 Then open `.env` and fill in your user and password. The hosts are already filled in, so usually this is all you need:
 
@@ -318,7 +321,7 @@ sitesync/
 │   ├── dev.ts          # local server, live reload, file watcher (Fastify, chokidar)
 │   └── upload.ts       # upload command
 ├── tests/              # node:test suites, run with npm test
-├── dist/               # only for npm link; day to day src/ runs directly (git-ignored)
+├── dist/               # only for a hypothetical npm publish; nothing uses it day to day (git-ignored)
 ├── tsconfig.json
 ├── .env.example
 └── README.md
