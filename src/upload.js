@@ -28,22 +28,27 @@ export async function uploadSite(cfg, folder, { yes = false } = {}) {
     execSync(cfg.buildCommand, { cwd: siteDir, stdio: 'inherit' });
   }
 
-  // El CSS que sirve el servidor sale del LESS, asi que se compila antes de
-  // subir: lo que mandas es lo que armaste, no un compilado viejo. Si el LESS
-  // esta roto no se sube nada, para no dejar el sitio con un CSS a medias.
-  if (tieneLess(siteDir)) {
+  const previous = readManifest(siteDir);
+  const current = buildHashes(siteDir, cfg.ignore);
+  const editados = (hashes) => Object.keys(hashes).filter((rel) => previous[rel] !== hashes[rel]);
+
+  // Se suben los archivos que editaste tu, y nada mas.
+  const changed = editados(current);
+
+  // styles/styles.css no se manda nunca: la plataforma lo reconstruye sola en el
+  // servidor unos minutos despues de recibir un .less, asi que mandar el nuestro
+  // solo sirve para pelearse con ese build. Lo que si se hace es compilar para
+  // revisar: si el LESS esta roto, mejor enterarte aqui que dejar al servidor
+  // construyendo con un archivo que no compila.
+  if (tieneLess(siteDir) && changed.some((rel) => rel.toLowerCase().endsWith('.less'))) {
     const r = await compilarLess(siteDir);
     if (!r.ok) {
       throw new Error(
         `LESS failed, nothing was uploaded: ${r.donde ? r.donde + ': ' : ''}${r.error}`,
       );
     }
-    console.log(`LESS compiled: less/custom.less -> ${r.archivo} (${r.bytes} bytes)`);
+    console.log(`LESS checks out (${r.bytes} bytes compiled in ${r.ms} ms)`);
   }
-
-  const previous = readManifest(siteDir);
-  const current = buildHashes(siteDir, cfg.ignore);
-  const changed = Object.keys(current).filter((rel) => previous[rel] !== current[rel]);
 
   if (changed.length === 0) {
     console.log('Nothing to upload.');

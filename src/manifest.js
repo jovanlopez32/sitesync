@@ -10,9 +10,10 @@ export const MANIFEST_NAME = '.sitesync-manifest.json';
 // Sirve para saber si el servidor tiene algo más nuevo que lo local.
 export const REMOTE_INDEX_NAME = '.sitesync-remote.json';
 
-// Restos de versiones anteriores: dev compilaba a un archivo interno. Se sigue
-// ignorando para que una carpeta vieja no lo suba.
-const PREVIEW_CSS_NAME = '.sitesync-preview.css';
+// El CSS que dev compila para el preview. Es interno a proposito: el servidor
+// regenera styles/styles.css por su cuenta cada vez que le llega un .less, asi
+// que el compilado local es solo para ver los cambios, no para subirlo.
+export const PREVIEW_CSS_NAME = '.sitesync-preview.css';
 
 export const INTERNAL_FILES = [MANIFEST_NAME, REMOTE_INDEX_NAME, PREVIEW_CSS_NAME];
 

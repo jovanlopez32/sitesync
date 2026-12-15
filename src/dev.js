@@ -8,7 +8,13 @@ import { siteDirFor, hint } from './config.js';
 import { INTERNAL_FILES, hashFile } from './manifest.js';
 import { renderAspPage } from './asp.js';
 import { proxyRequest, upstreamFor } from './proxy.js';
-import { compilarLess, tieneLess, CSS_GENERADO } from './styles.js';
+import {
+  compilarLess,
+  tieneLess,
+  matarCompiladores,
+  archivoPreview,
+  CSS_SERVIDO,
+} from './styles.js';
 
 // Archivos que se tratan como página: se mandan como HTML y se les inyecta
 // el script de recarga. OJO: el código de servidor (ASP, PHP) NO se ejecuta,
@@ -199,7 +205,7 @@ export async function startDev(
     const r = await compilarLess(siteDir);
     if (r.ok) {
       console.log(
-        `LESS compiled: less/custom.less -> ${r.archivo}, ${r.bytes} bytes, ${r.imports} import(s), ${r.ms} ms`,
+        `LESS compiled: less/custom.less -> ${r.bytes} bytes, ${r.imports} import(s), ${r.ms} ms`,
       );
     } else {
       console.log(`LESS failed: ${r.donde ? r.donde + ': ' : ''}${r.error}`);
@@ -271,6 +277,15 @@ export async function startDev(
       const dir = file;
       const encontrado = INDEX_FILES.find((name) => fs.existsSync(path.join(dir, name)));
       file = path.join(dir, encontrado ?? INDEX_FILES[0]);
+    }
+
+    // La pagina pide /styles/styles.css: se le da el compilado de ahora, no el
+    // que venia del servidor. El archivo del sitio no se toca.
+    if (conLess && urlPath === CSS_SERVIDO && fs.existsSync(archivoPreview(siteDir))) {
+      return reply
+        .type('text/css; charset=utf-8')
+        .header('cache-control', 'no-store')
+        .send(fs.createReadStream(archivoPreview(siteDir)));
     }
 
     const ext = path.extname(file).toLowerCase();
@@ -360,7 +375,7 @@ export async function startDev(
     try {
       const r = await compilarLess(siteDir);
       if (r.ok) {
-        console.log(`[less] compiled in ${r.ms} ms -> ${r.archivo} (${r.bytes} bytes)`);
+        console.log(`[less] compiled in ${r.ms} ms (${r.bytes} bytes)`);
         broadcast({ type: 'css', file: rel });
       } else {
         const donde = r.donde ? `${r.donde}: ` : '';
@@ -389,10 +404,6 @@ export async function startDev(
 
   const onChange = (event) => async (file) => {
     const rel = path.relative(siteDir, file).split(path.sep).join('/');
-
-    // El CSS compilado lo escribe sitesync y ya se avisa al compilar: si el
-    // vigilante tambien avisara, el navegador pediria la hoja dos veces.
-    if (conLess && rel === CSS_GENERADO) return;
 
     if (event === 'unlink') {
       huellas.delete(rel);
@@ -428,11 +439,39 @@ export async function startDev(
     for (const res of clients) res.write(': ping\n\n');
   }, 25000);
 
+  let cerrando = false;
   const shutdown = async () => {
+    // Un segundo Ctrl+C no espera nada.
+    if (cerrando) process.exit(0);
+    cerrando = true;
+
     clearInterval(ping);
     clearTimeout(temporizador);
-    await watcher.close();
-    await app.close();
+    matarCompiladores();
+
+    // Las conexiones del canal de recarga son de las que no terminan solas, y
+    // app.close() espera a que no quede ninguna: por eso Ctrl+C no mataba el
+    // servidor. Hay que tumbarlas a mano.
+    for (const res of clients) {
+      try {
+        res.end();
+      } catch {}
+      try {
+        res.destroy?.();
+      } catch {}
+    }
+    clients.clear();
+
+    // Y si algo mas se queda colgado, nos vamos de todos modos.
+    const plazo = setTimeout(() => process.exit(0), 1500);
+    plazo.unref?.();
+
+    try {
+      await watcher.close();
+    } catch {}
+    try {
+      await app.close();
+    } catch {}
     process.exit(0);
   };
   process.on('SIGINT', shutdown);
