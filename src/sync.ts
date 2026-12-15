@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import posix from 'node:path/posix';
-import { connect, listTree } from './transfer.js';
-import { siteDirFor, hint } from './config.js';
+import { connect, listTree } from './transfer.ts';
+import { siteDirFor, hint } from './config.ts';
 import {
   buildHashes,
   hashFile,
@@ -10,19 +10,40 @@ import {
   writeManifest,
   readRemoteIndex,
   writeRemoteIndex,
-} from './manifest.js';
-import { confirm } from './prompt.js';
+} from './manifest.ts';
+import { confirm } from './prompt.ts';
+import { primeraLinea } from './errors.ts';
+import type {
+  BlockedFile,
+  Config,
+  Manifest,
+  RemoteFile,
+  RemoteIndex,
+  RemoteIndexEntry,
+  TransferClient,
+} from './types.ts';
 
 const MTIME_TOLERANCE_MS = 5000;
+
+interface Clasificacion {
+  nuevos: RemoteFile[];
+  desactualizados: RemoteFile[];
+  enConflicto: RemoteFile[];
+}
 
 // Decide, archivo por archivo, qué hay que bajar.
 //   nuevo          -> no está en local
 //   desactualizado -> el servidor tiene otra versión
 //   local          -> está editado en local y no se ha subido (se avisa antes de pisarlo)
-function classify(remoteFiles, siteDir, remoteIndex, manifest) {
-  const nuevos = [];
-  const desactualizados = [];
-  const enConflicto = [];
+export function classify(
+  remoteFiles: RemoteFile[],
+  siteDir: string,
+  remoteIndex: RemoteIndex,
+  manifest: Manifest,
+): Clasificacion {
+  const nuevos: RemoteFile[] = [];
+  const desactualizados: RemoteFile[] = [];
+  const enConflicto: RemoteFile[] = [];
 
   for (const file of remoteFiles) {
     const localPath = path.join(siteDir, file.path.split('/').join(path.sep));
@@ -40,7 +61,7 @@ function classify(remoteFiles, siteDir, remoteIndex, manifest) {
       continue;
     }
 
-    let cambioRemoto;
+    let cambioRemoto: boolean;
 
     if (anterior) {
       // Comparamos contra lo que había en el servidor en la última descarga
@@ -69,13 +90,18 @@ function classify(remoteFiles, siteDir, remoteIndex, manifest) {
   return { nuevos, desactualizados, enConflicto };
 }
 
-function listar(files, max = 15) {
+function listar(files: RemoteFile[], max = 15): void {
   for (const file of files.slice(0, max)) console.log(`   - ${file.path}`);
   if (files.length > max) console.log(`   ... and ${files.length - max} more`);
 }
 
-async function descargar(client, remoteDir, siteDir, files) {
-  const bloqueados = [];
+async function descargar(
+  client: TransferClient,
+  remoteDir: string,
+  siteDir: string,
+  files: RemoteFile[],
+): Promise<BlockedFile[]> {
+  const bloqueados: BlockedFile[] = [];
   let n = 0;
 
   for (const file of files) {
@@ -88,8 +114,9 @@ async function descargar(client, remoteDir, siteDir, files) {
     } catch (err) {
       // Un archivo que el servidor no deja bajar (550 banned, sin permiso...)
       // no debe tumbar toda la descarga: se anota y se sigue con el resto.
-      bloqueados.push({ path: file.path, message: err.message.split('\n')[0] });
-      console.log(`  ✗ [${n}/${files.length}] ${file.path}  -> ${err.message.split('\n')[0]}`);
+      const motivo = primeraLinea(err);
+      bloqueados.push({ path: file.path, message: motivo });
+      console.log(`  ✗ [${n}/${files.length}] ${file.path}  -> ${motivo}`);
       try {
         if (fs.existsSync(localPath) && fs.statSync(localPath).size === 0) fs.unlinkSync(localPath);
       } catch { /* da igual si no se puede borrar el archivo vacío */ }
@@ -100,16 +127,22 @@ async function descargar(client, remoteDir, siteDir, files) {
 }
 
 // Cabecera comun: deja claro, siempre, sobre que sitio se esta actuando.
-function encabezado(cfg, site) {
+function encabezado(cfg: Config, site: string): void {
   console.log(`Site: ${cfg.envName}/${site}   (${cfg.envLabel})`);
 }
 
-function yaBajado(siteDir) {
+function yaBajado(siteDir: string): boolean {
   return fs.existsSync(siteDir) && fs.readdirSync(siteDir).length > 0;
 }
 
+interface Remoto {
+  client: TransferClient;
+  remoteDir: string;
+  remoteFiles: RemoteFile[];
+}
+
 // Conecta y lista la carpeta remota. Si algo falla, cierra la conexion.
-async function abrirRemoto(cfg, site) {
+async function abrirRemoto(cfg: Config, site: string): Promise<Remoto> {
   const remoteDir = posix.join(cfg.remoteRoot, site);
   console.log(`Connecting to ${cfg.host}:${cfg.port} over ${cfg.protocol.toUpperCase()}...`);
   const client = await connect(cfg);
@@ -128,7 +161,11 @@ async function abrirRemoto(cfg, site) {
 
 // init: baja un sitio por primera vez, en sites/<entorno>/<sitio>.
 // Si ya esta bajado no toca nada: para eso esta pull.
-export async function initSite(cfg, site, { force = false } = {}) {
+export async function initSite(
+  cfg: Config,
+  site: string,
+  { force = false }: { force?: boolean } = {},
+): Promise<void> {
   const siteDir = siteDirFor(cfg, site);
 
   if (yaBajado(siteDir) && !force) {
@@ -163,7 +200,11 @@ export async function initSite(cfg, site, { force = false } = {}) {
 
 // pull: compara el sitio local contra el servidor y, si hay cambios, ofrece
 // bajarlos. Con --check solo informa y no baja nada.
-export async function pullSite(cfg, site, { yes = false, check = false } = {}) {
+export async function pullSite(
+  cfg: Config,
+  site: string,
+  { yes = false, check = false }: { yes?: boolean; check?: boolean } = {},
+): Promise<void> {
   const siteDir = siteDirFor(cfg, site);
   if (!yaBajado(siteDir)) {
     throw new Error(`${site} is not downloaded yet. Run: ${hint(cfg, 'init', site)}`);
@@ -226,7 +267,7 @@ export async function pullSite(cfg, site, { yes = false, check = false } = {}) {
     // en local y todavia no subes, y upload ya no los vería.
     const fallidos = new Set(bloqueados.map((b) => b.path));
     const bajados = aBajar.filter((f) => !fallidos.has(f.path));
-    const hashes = { ...manifest };
+    const hashes: Manifest = { ...manifest };
     for (const file of bajados) {
       const localPath = path.join(siteDir, file.path.split('/').join(path.sep));
       if (fs.existsSync(localPath)) hashes[file.path] = hashFile(localPath);
@@ -239,12 +280,16 @@ export async function pullSite(cfg, site, { yes = false, check = false } = {}) {
   }
 }
 
-function indexar(remoteFiles, bloqueados = [], anterior = {}) {
+function indexar(
+  remoteFiles: RemoteFile[],
+  bloqueados: BlockedFile[] = [],
+  anterior: RemoteIndex = {},
+): RemoteIndex {
   const rutasBloqueadas = new Set(bloqueados.map((b) => b.path));
-  const index = {};
+  const index: RemoteIndex = {};
 
   for (const file of remoteFiles) {
-    const entrada = { size: file.size, modifiedAt: file.modifiedAt };
+    const entrada: RemoteIndexEntry = { size: file.size, modifiedAt: file.modifiedAt };
     const previo = anterior[file.path];
 
     // Si ya estaba marcado como bloqueado y no cambió en el servidor, la marca
@@ -261,7 +306,7 @@ function indexar(remoteFiles, bloqueados = [], anterior = {}) {
   return index;
 }
 
-function avisarBloqueados(bloqueados) {
+function avisarBloqueados(bloqueados: BlockedFile[]): void {
   if (bloqueados.length === 0) return;
   console.log(`\n⚠ ${bloqueados.length} file(s) the server refuses to serve:`);
   for (const b of bloqueados.slice(0, 10)) console.log(`   - ${b.path}  (${b.message})`);

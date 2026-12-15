@@ -45,7 +45,7 @@ one a brand-new site defaults to.
 | Command | What it does |
 |---|---|
 | `init <site>` | Downloads the site into `sites/<environment>/<site>`. If it is already there it stops and points at `pull`, so a download never silently overwrites your work. |
-| `dev <site>` | Serves the local copy (default `http://localhost:3000`), opens it in Chrome, and reloads the browser whenever you save a file. Saving a `.less` recompiles `less/custom.less` and reloads only the stylesheets. Nothing is ever uploaded: towards the server `dev` is read-only. |
+| `dev <site>` | Serves the local copy (default `http://localhost:3000`), opens it in Chrome, and shows your changes as you save. Markup, styles and images are patched into the page in place, without reloading it; only a change that needs one (a `.js` file, a deleted page) reloads, and even then the scroll position is kept. Nothing is ever uploaded: towards the server `dev` is read-only. |
 | `upload <site>` | Uploads the files you edited: everything that changed since the last sync, new files and folders included, and nothing that is generated. When `.less` files are going up it compiles them first as a check and refuses to upload if they do not compile. Uploading to `live` always asks for confirmation. |
 | `pull <site>` | Compares the site against the server, lists what changed there, and downloads it after a Y/n. `--check` only reports. |
 | `status [site]` | Lists the sites you have downloaded, whether the shared platform LESS is there, and how each environment is configured. |
@@ -60,6 +60,20 @@ cd sitesync
 npm install
 copy .env.example .env
 ```
+
+The tool is written in TypeScript and runs **without a build step**: Node 22.18+
+strips the types itself, so `npm run dev`, `npm run pull` and the rest execute
+`src/*.ts` directly. Editing the source changes what runs on the next command,
+with nothing to compile in between.
+
+`npm run dev` goes one further and runs under `node --watch`: change any file in
+`src/` and the dev server restarts itself on the same port, so a change to
+sitesync is live as soon as you save it.
+
+`npm run build` exists for one reason: `npm link` needs a plain `.js` entry point,
+so `npm install` compiles `dist/` once for the global `sitesync` command. If you
+use `npm link` and change the source, run `npm run build` to refresh it — or just
+use `npm run <command>`, which never touches `dist/`.
 
 Then open `.env` and fill in your user and password. The hosts are already filled in, so usually this is all you need:
 
@@ -90,7 +104,7 @@ If PowerShell answers `The term 'sitesync' is not recognized`, that folder is mi
 [Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('Path','User') + ';' + (npm prefix -g), 'User')
 ```
 
-Without `npm link`, `node src/cli.js <command>` does exactly the same, but only from the project folder. That is the form the tool prints in its own hints, because it works on any machine. To remove the link: `npm unlink -g sitesync`.
+Without `npm link`, `node src/cli.ts <command>` does exactly the same, but only from the project folder. That is the form the tool prints in its own hints, because it works on any machine. To remove the link: `npm unlink -g sitesync`.
 
 ### .env reference
 
@@ -183,7 +197,7 @@ is printed as the first line of every command:
 Site: stage/fedtraining1   (stage (testing))
 ```
 
-Without `npm link` (see [the short `sitesync` command](#the-short-sitesync-command)) the same commands are `node src/cli.js init fedtraining1`, from the project folder.
+Without `npm link` (see [the short `sitesync` command](#the-short-sitesync-command)) the same commands are `node src/cli.ts init fedtraining1`, from the project folder.
 
 Two sites can be served at once: the second `dev` finds port 3000 busy and moves
 to 3001. `--port` picks one, and `--no-open` leaves the browser alone.
@@ -224,33 +238,93 @@ Only the files it actually downloads are re-recorded in the manifest, so a file 
 - **dev** answers the ASP calls that only a server could run with the simulator endpoints (`SITESYNC_ENDPOINTS_URL`): `txtRetriever("page","key")` with `snippet-html.asp`, `RenderFeatured(...)` with `inventory-json.asp` (rebuilding the carousel markup the server emits so the site's own CSS styles it), and `GetSlideShowResponsive("name")` with `slideshow-html.asp`. Relative paths inside a fragment are left alone when the data comes from the site being previewed, so local images win, and made absolute when it comes from another site, where those paths do not exist locally. It also injects the empty `.dvSIZECONTROL` and `.device-*` divs the platform measures the viewport with, which come from the undownloaded `/src` includes; without them the carousel builds slides of one card instead of four. Responses are cached for a minute and nothing is written to the local folder.
 - **dev** also falls back to the published site (`SITESYNC_PREVIEW_URL`) for anything the local folder cannot answer: the shared `/src` assets, CDN images, and the `*-json.asp` / `*-html.asp` endpoints, which need the database. A local file always wins, so your edits are what you see; an `.asp` requested by `fetch` is always proxied, because only the real server can run it. The request carries no cookies or session, just `Accept`.
 - **dev** compiles `less/custom.less` with Less 4 at startup and again on every `.less` save, then tells the browser to swap its own stylesheets: the new sheet is inserted next to the old one and the old one is removed once the new one has loaded, so there is no unstyled flash and the scroll position survives. A save announces itself to the page immediately (a badge, ~0.4 s) and the new CSS lands 2 to 3.5 s later, which is what a full platform compile costs here. The result is written to the internal `.sitesync-preview.css` and served where the page asks for `/styles/styles.css`; the site's own `styles/styles.css` is never written, so a dev session leaves nothing to upload. The result is written to the site's own `styles/styles.css`, the file the server serves, so what you build locally is what `upload` sends. Compilation uses `math: 'always'`, because the platform divides with `/` outside parentheses and will not compile under Less 4's default. A compile error is reported in the console and in an overlay at the bottom of the page, and the previous CSS stays in place.
-- **dev** serves the local folder over HTTP and watches it for changes. A small script injected into each HTML page listens to a Server-Sent Events stream and reloads the page, or only the stylesheets when a `.css` file changes. Before sending a page it resolves the Classic ASP `<!--#include-->` directives (`file=` relative to the page, `virtual="/..."` relative to the site root) and strips `<% %>` blocks, because the `<head>` with the stylesheet links lives in an include, not in the page itself.
+- **dev** serves the local folder over HTTP and watches it for changes. A small
+  script injected into each HTML page listens to a Server-Sent Events stream and
+  applies the change in place: a `.css` save swaps the stylesheet links, an image
+  save swaps that image's `src`, and a page or include save patches the markup
+  into the live DOM. Measured in a real browser on a real site, from save to
+  pixels: **24 to 33 ms** (median 31) for markup, 7 to 14 ms for styles and
+  images. Only `.less` has to wait for the compile.
+- **dev patches the markup instead of reloading**, which is what makes an edit
+  feel instant on a 4800 px page. It works by diffing the HTML the server built
+  *before* the save against the HTML it builds *after*: that difference is what
+  you changed, with none of the noise the page's own JavaScript adds. Diffing
+  against the live DOM would not work — on these sites DS-Carousel clones
+  slides, multislider adds classes and `stdlib.js` injects divs at the top of
+  `<body>`, so the live DOM differs from the server's output by ~50 nodes from
+  the moment it loads. The client then replaces the smallest subtree that
+  changed, and **only if that subtree in the live page is still byte-identical
+  to what the server sent**. If it is not, a plugin owns that part of the page
+  and the client falls back to a full reload instead of corrupting it; the
+  console says which element and why. Elements are located by tag, `id` and
+  classes rather than by position, because `stdlib.js`'s injected divs shift
+  every index in `<body>` by six. A change that brings a `<script>` always
+  reloads, since markup inserted this way does not execute scripts.
+- **Any reload keeps your scroll position** (through `sessionStorage`), so even
+  the fallback path does not throw you back to the top of the page.
+- **Editor and sync temp files are ignored** (`.swp`, `.tmp`, `~`, `sedXXXXXX`,
+  `4913`). Each of them used to force a full page reload for nothing, which is
+  easy to hit in a OneDrive-synced folder or with an editor that saves by
+  writing a temp file and renaming it.
+- **dev prints its URL as `127.0.0.1`, not `localhost`.** It listens on IPv4
+  only, while `localhost` here resolves to `::1` first, where nothing answers and
+  nothing refuses either, so a client can sit through its own happy-eyeballs
+  timer before retrying over IPv4. How much that costs depends entirely on the
+  client: `curl` paid 209 ms per connection against 0.9 ms via `127.0.0.1`, but
+  Chrome connects in about 2 ms either way, because it races both families. So
+  this is insurance for command-line clients, not a speed-up for the browser.
+  Before sending a page `dev` resolves the Classic ASP `<!--#include-->` directives (`file=` relative to the page, `virtual="/..."` relative to the site root) and strips `<% %>` blocks, because the `<head>` with the stylesheet links lives in an include, not in the page itself.
 - **upload** never sends the compiled CSS: the platform rebuilds `styles/styles.css` on the server a few minutes after a `.less` arrives (measured on fedtraining4: LESS at 17:47 GMT, a rebuilt 889 KB CSS with a BOM at 17:51 GMT, where ours is 760 KB minified), so uploading ours only fights that build. When `.less` files are part of the upload it compiles them as a check first and aborts if they do not compile. It then compares each local file's hash with the manifest and uploads only new or modified files. If `SITESYNC_BUILD_COMMAND` is set, it runs first. The manifest is updated after every upload, so an interrupted upload resumes where it stopped, and the remote index is refreshed for the uploaded files so the next `pull` does not report them as changed on the server.
+
+## Tests
+
+```powershell
+npm test
+```
+
+115 tests on `node:test`, no server and no `.env` needed: they set their own
+environment variables and work in temporary folders. They cover the pure logic
+(environment and site-name resolution, hashing and change detection, include
+resolution and `<% %>` stripping, the endpoint shims, the CA bundle) and two
+things that are easier to get wrong than to read: the LESS compiler, which runs
+in a forked process and talks over IPC, and the dev server itself, which is
+started on a throwaway site and driven over HTTP — including a real save that
+travels through the watcher, the compiler and the live-reload stream.
+
+What tests cannot cover is the server: `init`, `pull`, `upload` and `platform`
+need FTPS credentials, so they are exercised by hand against a stage site.
 
 ## Project layout
 
 ```
 sitesync/
-├── src/
-│   ├── cli.js        # command definitions (commander)
-│   ├── env.js        # reads .env
-│   ├── config.js     # environments (live/stage), site and environment resolution
-│   ├── transfer.js   # FTP/FTPS (basic-ftp) and SFTP (ssh2-sftp-client)
-│   ├── manifest.js   # file hashing, remote index, change detection
-│   ├── prompt.js     # Y/n questions
-│   ├── sync.js       # init and pull commands
-│   ├── asp.js        # resolves <!--#include--> and strips <% %> for the preview
-│   ├── proxy.js      # falls back to the published site for what is not local
-│   ├── shims.js      # answers backend-only ASP calls with the simulator endpoints
-│   ├── styles.js     # compiles less/custom.less for the preview
-│   ├── platform.js   # downloads the shared platform LESS
-│   ├── dev.js        # local server, live reload, file watcher (Fastify, chokidar)
-│   └── upload.js     # upload command
+├── src/                # TypeScript sources
+│   ├── cli.ts          # command definitions (commander)
+│   ├── types.ts        # shared types (Config, RemoteFile, TransferClient, ...)
+│   ├── errors.ts       # pulls the message out of whatever a catch receives
+│   ├── env.ts          # reads .env
+│   ├── config.ts       # environments (live/stage), site and environment resolution
+│   ├── transfer.ts     # FTP/FTPS (basic-ftp) and SFTP (ssh2-sftp-client)
+│   ├── tlsca.ts        # adds the company CA to the TLS trust store
+│   ├── manifest.ts     # file hashing, remote index, change detection
+│   ├── prompt.ts       # Y/n questions
+│   ├── sync.ts         # init and pull commands
+│   ├── asp.ts          # resolves <!--#include--> and strips <% %> for the preview
+│   ├── proxy.ts        # falls back to the published site for what is not local
+│   ├── shims.ts        # answers backend-only ASP calls with the simulator endpoints
+│   ├── styles.ts       # compiles less/custom.less for the preview
+│   ├── less-compile.ts # the compiler itself, one process per compile
+│   ├── platform.ts     # downloads the shared platform LESS
+│   ├── dev.ts          # local server, live reload, file watcher (Fastify, chokidar)
+│   └── upload.ts       # upload command
+├── tests/              # node:test suites, run with npm test
+├── dist/               # only for npm link; day to day src/ runs directly (git-ignored)
+├── tsconfig.json
 ├── .env.example
 └── README.md
 ```
 
-- **Each compile runs in its own short-lived process** (`src/less-compile.js`), and that is deliberate. Compiling these sites builds a ~300 MB tree in memory; doing it repeatedly inside one long-lived process makes the fourth compile take 20 s instead of 1.3 s, because the garbage collector starts fighting for memory. A process per compile gives the OS the memory back every time, and keeps the dev server responsive while it compiles. Pre-starting the compiler to hide its ~0.5 s startup was tried and is much worse: a process that has been idle for half a minute takes ~58 s to compile what a freshly started one does in 1.5 s, because Windows trims its working set and faulting it back in (with the endpoint-security agent in the path) costs more than starting over.
+- **Each compile runs in its own short-lived process** (`src/less-compile.ts`), and that is deliberate. Compiling these sites builds a ~300 MB tree in memory; doing it repeatedly inside one long-lived process makes the fourth compile take 20 s instead of 1.3 s, because the garbage collector starts fighting for memory. A process per compile gives the OS the memory back every time, and keeps the dev server responsive while it compiles. Pre-starting the compiler to hide its ~0.5 s startup was tried and is much worse: a process that has been idle for half a minute takes ~58 s to compile what a freshly started one does in 1.5 s, because Windows trims its working set and faulting it back in (with the endpoint-security agent in the path) costs more than starting over.
 
 ## Known limitations
 

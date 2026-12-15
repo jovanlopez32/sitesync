@@ -1,3 +1,7 @@
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import { mensajeDeError } from './errors.ts';
+import type { Config } from './types.ts';
+
 // El preview no ejecuta ASP, pero el servidor real si. Todo lo que la carpeta
 // local no puede resolver (los endpoints *-json.asp, /src/js/..., /imglib/...)
 // se le pide al sitio publicado y se pasa tal cual.
@@ -15,15 +19,20 @@ const CABECERAS_QUE_NO_SE_PASAN = new Set([
   'strict-transport-security',
 ]);
 
-export function upstreamFor(cfg, site) {
+export function upstreamFor(cfg: Config, site: string): string {
   if (!cfg.previewUrl) return '';
   return cfg.previewUrl.replace(/\{site\}/g, site).replace(/\/+$/, '');
 }
 
-export async function proxyRequest(upstream, urlPath, req, reply) {
+export async function proxyRequest(
+  upstream: string,
+  urlPath: string,
+  req: FastifyRequest,
+  reply: FastifyReply,
+): Promise<FastifyReply> {
   const target = upstream + urlPath;
 
-  let res;
+  let res: Response;
   try {
     res = await fetch(target, {
       headers: {
@@ -33,8 +42,12 @@ export async function proxyRequest(upstream, urlPath, req, reply) {
       redirect: 'follow',
     });
   } catch (err) {
-    console.log(`[proxy] ${urlPath} -> failed: ${err.message}`);
-    return reply.code(502).type('text/plain; charset=utf-8').send(`sitesync could not reach ${target}\n${err.message}`);
+    const motivo = mensajeDeError(err);
+    console.log(`[proxy] ${urlPath} -> failed: ${motivo}`);
+    return reply
+      .code(502)
+      .type('text/plain; charset=utf-8')
+      .send(`sitesync could not reach ${target}\n${motivo}`);
   }
 
   const body = Buffer.from(await res.arrayBuffer());

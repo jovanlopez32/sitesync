@@ -1,9 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fork } from 'node:child_process';
-import { platformDir } from './config.js';
-import { PREVIEW_CSS_NAME } from './manifest.js';
+import { fork, type ChildProcess } from 'node:child_process';
+import { platformDir } from './config.ts';
+import { PREVIEW_CSS_NAME } from './manifest.ts';
+import { mensajeDeError } from './errors.ts';
+import type { CompileJob, CompileResult, CompilerMessage } from './types.ts';
 
 // Lo que el navegador pide es el CSS compilado, no el LESS. Si nadie lo
 // regenera, guardar un .less no cambia nada en pantalla: por eso el hot reload
@@ -16,17 +18,21 @@ import { PREVIEW_CSS_NAME } from './manifest.js';
 // asi que vive en un archivo interno que ni se sube ni cuenta como cambio.
 const ENTRADA = path.join('less', 'custom.less');
 export const CSS_SERVIDO = '/styles/styles.css';
-const COMPILADOR = fileURLToPath(new URL('./less-compile.js', import.meta.url));
+// Esto es una ruta de archivo, no un import: tsc no la reescribe, asi que la
+// extension se decide aqui. Corriendo desde src/ el hermano es .ts; desde
+// dist/, .js. Node quita los tipos del hijo igual que los del padre.
+const EXT = import.meta.url.endsWith('.ts') ? '.ts' : '.js';
+const COMPILADOR = fileURLToPath(new URL(`./less-compile${EXT}`, import.meta.url));
 
-export function entradaLess(siteDir) {
+export function entradaLess(siteDir: string): string {
   return path.join(siteDir, ENTRADA);
 }
 
-export function tieneLess(siteDir) {
+export function tieneLess(siteDir: string): boolean {
   return fs.existsSync(entradaLess(siteDir));
 }
 
-export function archivoPreview(siteDir) {
+export function archivoPreview(siteDir: string): string {
   return path.join(siteDir, PREVIEW_CSS_NAME);
 }
 
@@ -39,10 +45,19 @@ export function archivoPreview(siteDir) {
 // (Windows le quita la memoria al que no hace nada, y volver a pedirla con el
 // antivirus de por medio cuesta mas que arrancar de cero).
 
-// Los compiladores vivos, para poder tumbarlos cuando el servidor se cierra.
-const vivos = new Set();
+// Por el canal IPC no viajan solo nuestros mensajes: con node --watch, Node
+// le hace reportar al hijo cada modulo que importa, como {"watch:import":[...]}.
+// Sin este filtro esos mensajes caian en la rama de error y el compilado bueno
+// se descartaba ("LESS failed: undefined").
+export function esMensajeDelCompilador(msg: unknown): msg is CompilerMessage {
+  if (typeof msg !== 'object' || msg === null) return false;
+  return 'listo' in msg || 'ok' in msg;
+}
 
-export function matarCompiladores() {
+// Los compiladores vivos, para poder tumbarlos cuando el servidor se cierra.
+const vivos = new Set<ChildProcess>();
+
+export function matarCompiladores(): void {
   for (const hijo of vivos) {
     try {
       hijo.kill();
@@ -51,9 +66,9 @@ export function matarCompiladores() {
   vivos.clear();
 }
 
-export function compilarLess(siteDir) {
+export function compilarLess(siteDir: string): Promise<CompileResult> {
   const empezo = Date.now();
-  const trabajo = {
+  const trabajo: CompileJob = {
     entrada: entradaLess(siteDir),
     destino: archivoPreview(siteDir),
     // custom.less importa "platform/..." y "themes/...": lo primero sale de la
@@ -62,7 +77,7 @@ export function compilarLess(siteDir) {
     compress: true,
   };
 
-  return new Promise((resolve) => {
+  return new Promise<CompileResult>((resolve) => {
     const hijo = fork(COMPILADOR, [], {
       stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
       execArgv: [],
@@ -72,35 +87,45 @@ export function compilarLess(siteDir) {
     hijo.on('exit', () => vivos.delete(hijo));
 
     let salidaDeError = '';
-    hijo.stderr?.on('data', (d) => {
+    hijo.stderr?.on('data', (d: Buffer) => {
       salidaDeError += d.toString();
     });
 
     let contestado = false;
-    const responder = (r) => {
+    const responder = (r: CompileResult): void => {
       if (contestado) return;
       contestado = true;
       resolve({ total: Date.now() - empezo, ...r });
     };
 
-    const falla = (texto) => ({
+    const falla = (texto: string): CompileResult => ({
       ok: false,
       error: salidaDeError.split('\n').find((l) => l.trim()) ?? texto,
       donde: '',
       ms: Date.now() - empezo,
     });
 
-    hijo.on('message', (msg) => {
+    hijo.on('message', (raw) => {
+      if (!esMensajeDelCompilador(raw)) return;
+      const msg = raw;
       // El primer mensaje es solo "ya cargue less, mandame trabajo".
-      if (msg.listo) return hijo.send(trabajo);
-      if (msg.ok) return responder(msg);
+      if ('listo' in msg) {
+        hijo.send(trabajo);
+        return;
+      }
+      if (msg.ok) {
+        responder(msg);
+        return;
+      }
       // less.js trae filename y line cuando el error es del propio LESS
       const donde = msg.filename
         ? `${path.relative(siteDir, msg.filename)}:${msg.line ?? '?'}`
         : '';
       responder({ ok: false, error: msg.error, donde, ms: msg.ms });
     });
-    hijo.on('error', (err) => responder({ ok: false, error: err.message, donde: '', ms: Date.now() - empezo }));
+    hijo.on('error', (err) =>
+      responder({ ok: false, error: mensajeDeError(err), donde: '', ms: Date.now() - empezo }),
+    );
     hijo.on('exit', () => responder(falla('the compiler stopped without saying anything')));
   });
 }

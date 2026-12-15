@@ -1,14 +1,20 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import tls from 'node:tls';
-import { ROOT } from './env.js';
+import { ROOT } from './env.ts';
+import type { Config } from './types.ts';
+
+export interface SecureOptions {
+  rejectUnauthorized: boolean;
+  ca?: Array<string | Buffer>;
+}
 
 // Certificados de confianza que Node ya trae (incluye, en Node 22+, los del
 // almacén de Windows, que es de donde salen las CA internas de la empresa).
-function certificadosPorDefecto() {
+function certificadosPorDefecto(): Array<string | Buffer> {
   if (typeof tls.getCACertificates === 'function') {
     try {
-      return tls.getCACertificates('default');
+      return [...tls.getCACertificates('default')];
     } catch {
       /* cae al bundle de abajo */
     }
@@ -19,8 +25,8 @@ function certificadosPorDefecto() {
 // Lee un .pem (o .crt) con una o varias CA y las SUMA a las de por defecto.
 // Sumarlas, en vez de reemplazarlas, evita que fijar la CA de la empresa
 // rompa cualquier otro servidor con certificado público.
-export function buildSecureOptions(cfg) {
-  const options = { rejectUnauthorized: cfg.rejectUnauthorized };
+export function buildSecureOptions(cfg: Config): SecureOptions {
+  const options: SecureOptions = { rejectUnauthorized: cfg.rejectUnauthorized };
   if (!cfg.caFile) return options;
 
   const file = path.resolve(ROOT, cfg.caFile);

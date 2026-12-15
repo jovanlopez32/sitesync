@@ -29,6 +29,12 @@ Ya con eso, parado dentro de la carpeta del proyecto:
 npm install
 ```
 
+La herramienta esta escrita en TypeScript y corre **sin compilar**: Node le quita
+los tipos solo, asi que `npm run dev`, `npm run pull` y los demas ejecutan
+`src/*.ts` directo. Cambiar el codigo cambia lo que corre, sin paso intermedio.
+
+`npm run build` solo hace falta para `npm link`, que necesita un `.js` de verdad.
+
 ```powershell
 copy .env.example .env
 ```
@@ -75,10 +81,10 @@ Cierra PowerShell y ábrelo de nuevo para que tome el cambio.
 
 ### La forma larga, sin instalar nada
 
-`node src/cli.js <comando>` hace exactamente lo mismo y funciona aunque nadie haya corrido `npm link`, pero hay que estar parado en la carpeta del proyecto:
+`node src/cli.ts <comando>` hace exactamente lo mismo y funciona aunque nadie haya corrido `npm link`, pero hay que estar parado en la carpeta del proyecto:
 
 ```powershell
-cd "C:\Users\jorge.linan\OneDrive - LeadVenture\Documents\sitesync\sitesync"; node src/cli.js status
+cd "C:\Users\jorge.linan\OneDrive - LeadVenture\Documents\sitesync\sitesync"; node src/cli.ts status
 ```
 
 ### Para quitar el enlace
@@ -126,7 +132,11 @@ Error: fedtraining3 is already downloaded in ...\sites\stage\fedtraining3
 sitesync dev fedtraining3
 ```
 
-Levanta `http://localhost:3000` y **abre Chrome solo**. Guardas un archivo y el navegador se recarga; si es `.css`, recarga solo el estilo y no pierdes el scroll. `Ctrl+C` para salir.
+Levanta `http://localhost:3000` y **abre Chrome solo**. Guardas un archivo y el
+cambio aparece en la página **sin recargarla**: el markup se parchea en sitio, el
+CSS se cambia sin tocar el resto, y una imagen se sustituye sola. Medido en el
+navegador: **de 24 a 33 ms** desde que guardas hasta que lo ves. No pierdes el
+scroll ni lo que tengas abierto. `Ctrl+C` para salir.
 
 Puedes tener dos sitios abiertos a la vez: el segundo `dev` ve el 3000 ocupado y se pasa al 3001.
 
@@ -148,6 +158,29 @@ LESS compiled: less/custom.less -> 758185 bytes, 125 import(s), 974 ms
 ```
 
 No se recarga la página: el scroll y lo que tengas abierto se quedan donde están. La hoja nueva se mete al lado de la vieja y la vieja se quita cuando la nueva ya cargó, así que no hay parpadeo sin estilos.
+
+### Y el HTML tampoco recarga
+
+Guardar un `.asp` o un `.inc` tampoco recarga la página. El servidor vuelve a
+armar la página y el navegador **cambia solo el trozo que tocaste**.
+
+Para saber qué cambiaste, compara el HTML que armó *antes* de guardar contra el
+que arma *después*. No compara contra la página viva, y eso es a propósito: en
+estos sitios DS-Carousel clona slides, multislider añade clases y `stdlib.js`
+mete divs al principio del `<body>`, así que la página viva ya trae unos 50
+nodos que el servidor nunca mandó. Comparar contra ella haría que cada guardado
+destrozara los carruseles.
+
+Antes de cambiar nada comprueba que ese trozo de la página viva siga **idéntico**
+a lo que mandó el servidor. Si no lo está, ahí metió mano un plugin y entonces sí
+recarga, en vez de romperlo; en la consola dice qué elemento fue. Probado en el
+sitio real: al cambiar `<h3>Featured Vehicles</h3>`, que vive dentro del bloque
+donde jQuery inyecta los precios, cambió el titular en 20 ms y **los 12 precios
+que había inyectado jQuery siguieron ahí**.
+
+Y si al final hay que recargar (un `.js`, o un cambio que trae un `<script>`,
+que por innerHTML no se ejecutaría), al menos **no pierdes el scroll**: se guarda
+antes de recargar y se vuelve a poner al cargar.
 
 **No es instantáneo como Astro, y tiene razón de ser.** Astro recompila el archivito que tocaste; aquí `custom.less` arrastra los 2 MB del core de la plataforma (125 imports) y hay que rearmar los 760 KB de CSS completos. Medido en esta máquina: **el aviso sale a los 0.4 s del guardado y el estilo nuevo está en pantalla a los 2–3.5 s.** Por eso aparece una pastilla abajo a la derecha:
 

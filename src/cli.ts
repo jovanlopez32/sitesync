@@ -11,29 +11,50 @@ import {
   ENVIRONMENTS,
   ENVIRONMENT_NAMES,
   DEFAULT_ENVIRONMENT,
-} from './config.js';
-import { initSite, pullSite } from './sync.js';
-import { syncPlatform, platformEstado } from './platform.js';
-import { startDev } from './dev.js';
-import { uploadSite } from './upload.js';
+} from './config.ts';
+import { initSite, pullSite } from './sync.ts';
+import { syncPlatform, platformEstado } from './platform.ts';
+import { startDev } from './dev.ts';
+import { uploadSite } from './upload.ts';
+import { mensajeDeError } from './errors.ts';
+import type { Config } from './types.ts';
 
-async function run(fn) {
+// Las opciones que commander entrega a cada comando. --stage y --live las lleva
+// cualquiera de ellos; el resto son propias.
+interface EnvOptions {
+  stage?: boolean;
+  live?: boolean;
+}
+type InitOptions = EnvOptions & { force?: boolean };
+type DevCommandOptions = EnvOptions & {
+  open?: boolean;
+  port?: string;
+  proxy?: boolean;
+  upstream?: string;
+  endpoints?: string;
+};
+type UploadOptions = EnvOptions & { yes?: boolean };
+type PullOptions = EnvOptions & { yes?: boolean; check?: boolean };
+
+// Cada comando devuelve lo suyo (dev devuelve el servidor); aqui solo
+// interesa esperar a que termine y traducir el error a un mensaje y un codigo.
+async function run(fn: () => unknown): Promise<void> {
   try {
     await fn();
   } catch (err) {
-    console.error(`Error: ${err.message}`);
+    console.error(`Error: ${mensajeDeError(err)}`);
     process.exitCode = 1;
   }
 }
 
 // Todos los comandos se usan igual: reciben el nombre del sitio, y el entorno
 // sale de donde ya este bajado (o de stage, si es la primera vez).
-function resolver(siteArg, opts) {
+function resolver(siteArg: string, opts: EnvOptions): { site: string; cfg: Config } {
   const site = validateSiteName(siteArg);
   return { site, cfg: loadConfig(resolveEnvFor(site, opts)) };
 }
 
-function conEntorno(command) {
+function conEntorno(command: Command): Command {
   return command
     .option('--stage', 'use the stage (testing) environment')
     .option('--live', 'use the live (production) environment');
@@ -67,7 +88,7 @@ conEntorno(
     .description('Download a site from the server into sites/<environment>/<site>')
     .argument('<site>', 'folder name on the server, e.g. fedtraining3')
     .option('-f, --force', 'download it again from zero, even if it is already here'),
-).action((site, opts) =>
+).action((site: string, opts: InitOptions) =>
   run(() => {
     const resuelto = resolver(site, opts);
     return initSite(resuelto.cfg, resuelto.site, { force: opts.force });
@@ -84,7 +105,7 @@ conEntorno(
     .option('--no-proxy', 'do not fetch anything from the published site')
     .option('--upstream <url>', 'published site to fetch from, instead of the default')
     .option('--endpoints <url>', 'site that publishes the simulator endpoints'),
-).action((site, opts) =>
+).action((site: string, opts: DevCommandOptions) =>
   run(() => {
     const resuelto = resolver(site, opts);
     return startDev(resuelto.cfg, resuelto.site, {
@@ -103,7 +124,7 @@ conEntorno(
     .description('Upload only the files you changed in a site')
     .argument('<site>', 'site to upload, e.g. fedtraining3')
     .option('-y, --yes', 'skip the confirmation when uploading to live'),
-).action((site, opts) =>
+).action((site: string, opts: UploadOptions) =>
   run(() => {
     const resuelto = resolver(site, opts);
     return uploadSite(resuelto.cfg, resuelto.site, { yes: opts.yes });
@@ -117,7 +138,7 @@ conEntorno(
     .argument('<site>', 'site to check, e.g. fedtraining3')
     .option('-n, --check', 'only report what changed, download nothing')
     .option('-y, --yes', 'answer Y automatically to "Do you want to update them?"'),
-).action((site, opts) =>
+).action((site: string, opts: PullOptions) =>
   run(() => {
     const resuelto = resolver(site, opts);
     return pullSite(resuelto.cfg, resuelto.site, { yes: opts.yes, check: opts.check });
@@ -128,7 +149,7 @@ program
   .command('platform')
   .description("Download the platform's shared LESS, which custom.less imports to compile")
   .option('-f, --force', 'download it again from zero')
-  .action((opts) =>
+  .action((opts: { force?: boolean }) =>
     run(() => {
       const cfg = loadConfig(loadConfig(DEFAULT_ENVIRONMENT).platformEnv);
       return syncPlatform(cfg, { force: opts.force });
@@ -139,7 +160,7 @@ program
   .command('status')
   .description('List the sites you have downloaded and how each environment is configured')
   .argument('[site]', 'show just this site')
-  .action((site) =>
+  .action((site: string | undefined) =>
     run(() => {
       const sites = localSites();
 
@@ -188,11 +209,11 @@ program
               `    ${cfg.protocol.toUpperCase()}  ${cfg.username}@${cfg.host}:${cfg.port}  remoteRoot=${cfg.remoteRoot}`,
           );
         } catch (err) {
-          console.log(`${marca} ${env.padEnd(6)} ${label}\n    not configured: ${err.message}`);
+          console.log(`${marca} ${env.padEnd(6)} ${label}\n    not configured: ${mensajeDeError(err)}`);
         }
       }
       console.log('\n* default environment for a site that is not downloaded yet');
     }),
   );
 
-program.parseAsync(process.argv);
+await program.parseAsync(process.argv);

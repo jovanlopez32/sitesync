@@ -14,12 +14,21 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import less from 'less';
+import type { CompileJob } from './types.ts';
+
+// El error que lanza less.render trae donde fue, si fue cosa del propio LESS.
+interface LessError {
+  message?: string;
+  filename?: string;
+  line?: number | null;
+}
 
 // Si nadie manda trabajo, no se queda vivo para siempre.
 const rendirse = setTimeout(() => process.exit(0), 30 * 60 * 1000);
 rendirse.unref?.();
 
-process.on('message', async (trabajo) => {
+process.on('message', async (raw) => {
+  const trabajo = raw as CompileJob;
   const empezo = Date.now();
   try {
     const salida = await less.render(fs.readFileSync(trabajo.entrada, 'utf8'), {
@@ -35,22 +44,23 @@ process.on('message', async (trabajo) => {
     fs.mkdirSync(path.dirname(trabajo.destino), { recursive: true });
     fs.writeFileSync(trabajo.destino, salida.css);
 
-    process.send({
+    process.send?.({
       ok: true,
       bytes: Buffer.byteLength(salida.css),
       imports: salida.imports.length,
       ms: Date.now() - empezo,
     });
   } catch (err) {
-    process.send({
+    const e = (err ?? {}) as LessError;
+    process.send?.({
       ok: false,
-      error: err.message,
-      filename: err.filename ?? '',
-      line: err.line ?? null,
+      error: e.message ?? String(err),
+      filename: e.filename ?? '',
+      line: e.line ?? null,
       ms: Date.now() - empezo,
     });
   }
   process.exit(0);
 });
 
-process.send({ listo: true });
+process.send?.({ listo: true });

@@ -2,20 +2,26 @@ import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import posix from 'node:path/posix';
-import { connect, listTree } from './transfer.js';
-import { siteDirFor, hint } from './config.js';
+import { connect, listTree } from './transfer.ts';
+import { siteDirFor, hint } from './config.ts';
 import {
   buildHashes,
   readManifest,
   writeManifest,
   readRemoteIndex,
   writeRemoteIndex,
-} from './manifest.js';
-import { confirm } from './prompt.js';
-import { compilarLess, tieneLess } from './styles.js';
+} from './manifest.ts';
+import { confirm } from './prompt.ts';
+import { compilarLess, tieneLess } from './styles.ts';
+import { primeraLinea } from './errors.ts';
+import type { Config, Manifest } from './types.ts';
 
 // Sube solo los archivos que cambiaron desde la última sincronización.
-export async function uploadSite(cfg, folder, { yes = false } = {}) {
+export async function uploadSite(
+  cfg: Config,
+  folder: string,
+  { yes = false }: { yes?: boolean } = {},
+): Promise<void> {
   const siteDir = siteDirFor(cfg, folder);
   if (!fs.existsSync(siteDir)) {
     throw new Error(`${folder} is not downloaded yet. Run: ${hint(cfg, 'init', folder)}`);
@@ -30,7 +36,8 @@ export async function uploadSite(cfg, folder, { yes = false } = {}) {
 
   const previous = readManifest(siteDir);
   const current = buildHashes(siteDir, cfg.ignore);
-  const editados = (hashes) => Object.keys(hashes).filter((rel) => previous[rel] !== hashes[rel]);
+  const editados = (hashes: Manifest): string[] =>
+    Object.keys(hashes).filter((rel) => previous[rel] !== hashes[rel]);
 
   // Se suben los archivos que editaste tu, y nada mas.
   const changed = editados(current);
@@ -69,8 +76,8 @@ export async function uploadSite(cfg, folder, { yes = false } = {}) {
   }
 
   const remoteDir = posix.join(cfg.remoteRoot, folder);
-  const uploaded = {};
-  const createdDirs = new Set();
+  const uploaded: Manifest = {};
+  const createdDirs = new Set<string>();
 
   const client = await connect(cfg);
   try {
@@ -84,7 +91,8 @@ export async function uploadSite(cfg, folder, { yes = false } = {}) {
       }
 
       await client.upload(path.join(siteDir, rel), remotePath);
-      uploaded[rel] = current[rel];
+      const hash = current[rel];
+      if (hash !== undefined) uploaded[rel] = hash;
       console.log(`  ↑ ${rel}`);
     }
 
@@ -102,7 +110,7 @@ export async function uploadSite(cfg, folder, { yes = false } = {}) {
       }
       writeRemoteIndex(siteDir, index);
     } catch (err) {
-      console.log(`Note: could not refresh the remote index (${err.message.split('\n')[0]}).`);
+      console.log(`Note: could not refresh the remote index (${primeraLinea(err)}).`);
     }
   } finally {
     // Guardamos lo que sí se subió, aunque haya fallado a la mitad.

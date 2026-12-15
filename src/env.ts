@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { EnvVars } from './types.ts';
 
 // Carpeta raíz de la herramienta (la que contiene .env)
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -10,8 +11,8 @@ const ENV_PATH = path.join(ROOT, '.env');
 //   CLAVE=valor
 //   CLAVE="valor con espacios"
 //   # comentarios y líneas vacías
-function parseEnv(text) {
-  const out = {};
+function parseEnv(text: string): EnvVars {
+  const out: EnvVars = {};
   for (const line of text.split(/\r?\n/)) {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith('#')) continue;
@@ -35,11 +36,11 @@ function parseEnv(text) {
   return out;
 }
 
-let cache = null;
+let cache: EnvVars | null = null;
 
 // Devuelve las variables del .env. Las variables ya presentes en el entorno
 // del sistema ganan, para poder sobrescribir algo puntualmente desde la terminal.
-export function loadEnv() {
+export function loadEnv(): EnvVars {
   if (cache) return cache;
 
   const fromFile = fs.existsSync(ENV_PATH)
@@ -50,7 +51,7 @@ export function loadEnv() {
   return cache;
 }
 
-export function envFileExists() {
+export function envFileExists(): boolean {
   return fs.existsSync(ENV_PATH);
 }
 

@@ -1,19 +1,27 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import posix from 'node:path/posix';
-import { connect, listTree } from './transfer.js';
-import { platformDir } from './config.js';
-import { readRemoteIndex, writeRemoteIndex } from './manifest.js';
+import { connect, listTree } from './transfer.ts';
+import { platformDir } from './config.ts';
+import { readRemoteIndex, writeRemoteIndex } from './manifest.ts';
+import type { Config, RemoteIndex } from './types.ts';
 
 // El LESS de la plataforma (platform-core-v7.1 y compania) no esta en la
 // carpeta del sitio: vive una sola vez en el servidor, compartido por todos.
 // custom.less lo importa, asi que sin el no hay forma de compilar en local.
+
+export interface PlatformEstado {
+  listo: boolean;
+  archivos: number;
+  dir: string;
+}
+
 // Cuenta lo que hay bajado de la plataforma, para que 'status' lo diga.
-export function platformEstado() {
+export function platformEstado(): PlatformEstado {
   const dir = platformDir();
   if (!fs.existsSync(dir)) return { listo: false, archivos: 0, dir };
   let archivos = 0;
-  const recorrer = (d) => {
+  const recorrer = (d: string): void => {
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
       if (e.isDirectory()) recorrer(path.join(d, e.name));
       else if (e.name.toLowerCase().endsWith('.less')) archivos += 1;
@@ -23,7 +31,10 @@ export function platformEstado() {
   return { listo: archivos > 0, archivos, dir };
 }
 
-export async function syncPlatform(cfg, { force = false } = {}) {
+export async function syncPlatform(
+  cfg: Config,
+  { force = false }: { force?: boolean } = {},
+): Promise<void> {
   const destino = platformDir();
   const remoteDir = cfg.platformRemote;
 
@@ -41,7 +52,7 @@ export async function syncPlatform(cfg, { force = false } = {}) {
     }
 
     const remoteFiles = await listTree(client, remoteDir, cfg.ignore);
-    const anterior = force ? {} : readRemoteIndex(destino);
+    const anterior: RemoteIndex = force ? {} : readRemoteIndex(destino);
 
     // Solo se baja lo que cambio de tamano o fecha: son 272 archivos.
     const pendientes = remoteFiles.filter((file) => {
@@ -69,7 +80,7 @@ export async function syncPlatform(cfg, { force = false } = {}) {
       }
     }
 
-    const index = {};
+    const index: RemoteIndex = {};
     for (const file of remoteFiles) {
       index[file.path] = { size: file.size, modifiedAt: file.modifiedAt };
     }

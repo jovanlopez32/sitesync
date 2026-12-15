@@ -4,14 +4,22 @@
   "description": "CLI para bajar un sitio por FTPS/SFTP, editarlo con recarga en vivo y subir solo los cambios",
   "type": "module",
   "bin": {
-    "sitesync": "src/cli.js"
+    "sitesync": "dist/cli.js"
   },
   "scripts": {
-    "init": "node src/cli.js init",
-    "pull": "node src/cli.js pull",
-    "status": "node src/cli.js status",
-    "dev": "node src/cli.js dev",
-    "upload": "node src/cli.js upload"
+    "dev": "node --watch --watch-path=src src/cli.ts dev",
+    "init": "node src/cli.ts init",
+    "pull": "node src/cli.ts pull",
+    "status": "node src/cli.ts status",
+    "upload": "node src/cli.ts upload",
+    "platform": "node src/cli.ts platform",
+    "sitesync": "node src/cli.ts",
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
+    "test": "tsc -p tsconfig.test.json && node --test \"build-tests/tests/*.test.js\"",
+    "test:watch": "tsc -p tsconfig.test.json --watch",
+    "prepare": "npm run build"
   },
   "engines": {
     "node": ">=18"
@@ -24,5 +32,15 @@
     "fastify": "^5.12.8",
     "less": "^4.9.1",
     "ssh2-sftp-client": "^13.0.1"
-  }
+  },
+  "devDependencies": {
+    "@types/less": "^3.0.8",
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    ".env.example"
+  ]
 }

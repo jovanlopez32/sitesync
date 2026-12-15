@@ -1,3 +1,12 @@
+import { mensajeDeError } from './errors.ts';
+import type {
+  EndpointOptions,
+  FeaturedUnit,
+  FetchEndpoint,
+  InventoryResponse,
+  PageReport,
+} from './types.ts';
+
 // Hay llamadas en la pagina que son puro backend: solo el servidor sabe
 // responderlas porque leen la base de datos. Pero fedtraining1 publica
 // endpoints con esos mismos datos, asi que cada shim traduce una llamada a su
@@ -7,7 +16,7 @@
 // publicado, clase por clase, para que se vea igual sin tocar el CSS.
 
 // Bloque ASP completo que contiene una llamada, sin pasarse del primer %>
-function bloqueCon(nombre) {
+function bloqueCon(nombre: string): RegExp {
   return new RegExp(`<%(?:(?!%>)[\\s\\S])*?${nombre}(?:(?!%>)[\\s\\S])*?%>`, 'gi');
 }
 
@@ -29,14 +38,14 @@ const TARJETAS_POR_SLIDE = 4;
 // datos salen de OTRO sitio, esas rutas aqui no existen: hay que apuntarlas a
 // donde si estan. Cuando el origen es el mismo sitio no se tocan, para que tus
 // imagenes locales sigan mandando.
-function absolutizar(html, base) {
+function absolutizar(html: string, base: string): string {
   if (!base) return html;
   return html
-    .replace(/\s(src|data-src|poster)="\/(?!\/)/gi, (match, attr) => ` ${attr}="${base}/`)
-    .replace(/url\(\s*(['"]?)\/(?!\/)/gi, (match, comilla) => `url(${comilla}${base}/`);
+    .replace(/\s(src|data-src|poster)="\/(?!\/)/gi, (_match, attr: string) => ` ${attr}="${base}/`)
+    .replace(/url\(\s*(['"]?)\/(?!\/)/gi, (_match, comilla: string) => `url(${comilla}${base}/`);
 }
 
-function escapar(valor) {
+function escapar(valor: unknown): string {
   return String(valor ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -44,11 +53,11 @@ function escapar(valor) {
     .replace(/"/g, '&quot;');
 }
 
-function atributo(clase, etiqueta, valor) {
+function atributo(clase: string, etiqueta: string, valor: unknown): string {
   return `<li class="featuredVehicleAttr ${clase}"><label>${etiqueta}</label><span class="value">${escapar(valor)}</span></li>`;
 }
 
-function tarjeta(unidad) {
+function tarjeta(unidad: FeaturedUnit): string {
   // Cuando no hay precio, el sitio real escribe "Click for Quote!"
   const precio =
     unidad.priceText ||
@@ -85,8 +94,8 @@ function tarjeta(unidad) {
 
 // Las tarjetas solas salen a todo lo ancho: el ancho se lo da el carrusel.
 // Esta es la misma estructura que arma RenderFeatured en el servidor.
-function carrusel(unidades, id, origen) {
-  const slides = [];
+function carrusel(unidades: FeaturedUnit[], id: string, origen: string): string {
+  const slides: string[] = [];
   for (let i = 0; i < unidades.length; i += TARJETAS_POR_SLIDE) {
     const grupo = unidades.slice(i, i + TARJETAS_POR_SLIDE);
     const activo = slides.length === 0 ? ' active' : '';
@@ -96,7 +105,7 @@ function carrusel(unidades, id, origen) {
     );
   }
 
-  const control = (lado, slide, etiqueta, icono) =>
+  const control = (lado: string, slide: string, etiqueta: string, icono: string): string =>
     `<a href="#${escapar(id)}" class="${lado} carousel-control" data-slide="${slide}"` +
     ` aria-label="${etiqueta}" role="button"><span class="fa fa-caret-${icono}"></span></a>`;
 
@@ -114,7 +123,12 @@ function carrusel(unidades, id, origen) {
 
 // Los textos del CMS: <%=txtRetriever("pagina","clave")%> -> snippet-html.asp
 // El slideshow: GetSlideShowResponsive("Promo-SlideShow") -> slideshow-html.asp
-async function rellenarSlideshow(html, fetchEndpoint, base, informe) {
+async function rellenarSlideshow(
+  html: string,
+  fetchEndpoint: FetchEndpoint,
+  base: string,
+  informe: PageReport,
+): Promise<string> {
   const bloques = html.match(SLIDESHOW_RE);
   if (!bloques) return html;
 
@@ -141,9 +155,14 @@ async function rellenarSlideshow(html, fetchEndpoint, base, informe) {
   });
 }
 
-async function rellenarSnippets(html, fetchEndpoint, base, informe) {
-  const pedidos = [];
-  html.replace(TXT_RETRIEVER_RE, (match, page, key) => {
+async function rellenarSnippets(
+  html: string,
+  fetchEndpoint: FetchEndpoint,
+  base: string,
+  informe: PageReport,
+): Promise<string> {
+  const pedidos: Array<{ page: string; key: string }> = [];
+  html.replace(TXT_RETRIEVER_RE, (match, page: string, key: string) => {
     pedidos.push({ page, key });
     return match;
   });
@@ -158,7 +177,7 @@ async function rellenarSnippets(html, fetchEndpoint, base, informe) {
   let i = 0;
   // Si alguno no llega se deja la llamada tal cual y la quita quitarAsp():
   // mejor un hueco que una pagina a medio armar.
-  return html.replace(TXT_RETRIEVER_RE, (match, page, key) => {
+  return html.replace(TXT_RETRIEVER_RE, (match, page: string, key: string) => {
     const fragmento = traidos[i];
     i += 1;
     if (fragmento == null) {
@@ -171,25 +190,30 @@ async function rellenarSnippets(html, fetchEndpoint, base, informe) {
 }
 
 // El inventario destacado: RenderFeatured(...) -> inventory-json.asp
-async function rellenarDestacados(html, fetchEndpoint, origen, informe) {
+async function rellenarDestacados(
+  html: string,
+  fetchEndpoint: FetchEndpoint,
+  origen: string,
+  informe: PageReport,
+): Promise<string> {
   const bloques = html.match(FEATURED_RE);
   if (!bloques) return html;
 
-  let cuerpo = null;
+  let cuerpo: string | null = null;
   try {
     cuerpo = await fetchEndpoint(`/inventory-json.asp?limit=${UNIDADES_POR_DEFECTO}`);
   } catch {
     cuerpo = null;
   }
 
-  let unidades = null;
+  let unidades: FeaturedUnit[] | null = null;
   if (cuerpo) {
     try {
-      const datos = JSON.parse(cuerpo);
+      const datos = JSON.parse(cuerpo) as InventoryResponse | null;
       if (datos && datos.ok && Array.isArray(datos.units)) unidades = datos.units;
       else informe.featuredError = datos?.error ?? 'the endpoint did not return units';
     } catch (err) {
-      informe.featuredError = `the endpoint did not return JSON (${err.message})`;
+      informe.featuredError = `the endpoint did not return JSON (${mensajeDeError(err)})`;
     }
   } else {
     informe.featuredError = 'the endpoint did not answer';
@@ -197,25 +221,62 @@ async function rellenarDestacados(html, fetchEndpoint, origen, informe) {
 
   if (!unidades) return html;
 
-  informe.featured = unidades.length * bloques.length;
+  const listas = unidades;
+  informe.featured = listas.length * bloques.length;
   return html.replace(FEATURED_RE, (bloque) => {
     const id = bloque.match(FEATURED_ID_RE)?.[1] || 'invFeaturedElement';
-    return carrusel(unidades, id, origen);
+    return carrusel(listas, id, origen);
   });
 }
 
+function conMemoria(fetchEndpoint: FetchEndpoint): FetchEndpoint {
+  const enVuelo = new Map<string, Promise<string | null>>();
+  return (ruta) => {
+    const guardado = enVuelo.get(ruta);
+    if (guardado) return guardado;
+    const promesa = fetchEndpoint(ruta);
+    enVuelo.set(ruta, promesa);
+    return promesa;
+  };
+}
+
+// Las tres fases corren una tras otra porque cada una reescribe sobre lo que
+// dejo la anterior. Pero lo que PIDEN no depende del orden: esto dispara todos
+// los pedidos de golpe para que el cache este caliente cuando les toque, en vez
+// de esperar tres rondas de red en fila.
+function adelantarPedidos(html: string, fetchEndpoint: FetchEndpoint): void {
+  const rutas: string[] = [];
+
+  for (const [, page, key] of html.matchAll(TXT_RETRIEVER_RE)) {
+    rutas.push(`/snippet-html.asp?${new URLSearchParams({ page: page ?? '', key: key ?? '' })}`);
+  }
+  for (const bloque of html.match(SLIDESHOW_RE) ?? []) {
+    const name = bloque.match(SLIDESHOW_NAME_RE)?.[1] || SLIDESHOW_POR_DEFECTO;
+    rutas.push(`/slideshow-html.asp?${new URLSearchParams({ name })}`);
+  }
+  if (html.match(FEATURED_RE)) {
+    rutas.push(`/inventory-json.asp?limit=${UNIDADES_POR_DEFECTO}`);
+  }
+
+  // A proposito no se esperan: solo se dejan corriendo.
+  for (const ruta of rutas) void fetchEndpoint(ruta).catch(() => null);
+}
+
 export async function aplicarShims(
-  html,
-  { fetchEndpoint, origen, origenSitio } = {},
-  informe,
-) {
+  html: string,
+  { fetchEndpoint, origen, origenSitio }: EndpointOptions = {},
+  informe: PageReport,
+): Promise<string> {
   if (!fetchEndpoint) return html;
+
+  const traer = conMemoria(fetchEndpoint);
+  adelantarPedidos(html, traer);
 
   // Solo hay que reescribir rutas si los datos vienen de otro sitio
   const base = origen && origen !== origenSitio ? origen : '';
 
-  let salida = await rellenarSnippets(html, fetchEndpoint, base, informe);
-  salida = await rellenarSlideshow(salida, fetchEndpoint, base, informe);
-  salida = await rellenarDestacados(salida, fetchEndpoint, origen, informe);
+  let salida = await rellenarSnippets(html, traer, base, informe);
+  salida = await rellenarSlideshow(salida, traer, base, informe);
+  salida = await rellenarDestacados(salida, traer, origen ?? '', informe);
   return salida;
 }

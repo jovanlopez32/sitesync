@@ -2,7 +2,10 @@ import readline from 'node:readline/promises';
 
 // Pregunta sí/no en la terminal. Enter vacío = la opción por defecto.
 // Si no hay terminal interactiva (por ejemplo en un script), usa el default.
-export async function confirm(question, { defaultYes = true } = {}) {
+export async function confirm(
+  question: string,
+  { defaultYes = true }: { defaultYes?: boolean } = {},
+): Promise<boolean> {
   const hint = defaultYes ? '(Y/n)' : '(y/N)';
 
   if (!process.stdin.isTTY) {

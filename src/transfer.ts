@@ -2,22 +2,25 @@ import fs from 'node:fs';
 import posix from 'node:path/posix';
 import * as ftp from 'basic-ftp';
 import SftpClient from 'ssh2-sftp-client';
-import { buildSecureOptions } from './tlsca.js';
+import type { SftpConnectConfig } from 'ssh2-sftp-client';
+import { buildSecureOptions } from './tlsca.ts';
+import { mensajeDeError } from './errors.ts';
+import type { Config, RemoteEntry, RemoteFile, RemoteKind, TransferClient } from './types.ts';
 
 // Capa común sobre FTP/FTPS (basic-ftp) y SFTP (ssh2-sftp-client).
-// Todos los adaptadores exponen la misma interfaz:
+// Todos los adaptadores exponen la misma interfaz (TransferClient):
 //   exists(ruta)            -> 'd' | '-' | false
-//   listTree(dir, ignore)   -> [{ path, size, modifiedAt }]  (rutas relativas a dir)
+//   list(dir)               -> RemoteEntry[]
 //   download(remoto, local)
 //   upload(local, remoto)
 //   ensureDir(dir)
 //   end()
 
-function isHidden(name) {
+function isHidden(name: string): boolean {
   return name === '.' || name === '..';
 }
 
-async function createFtpAdapter(cfg) {
+async function createFtpAdapter(cfg: Config): Promise<TransferClient> {
   const client = new ftp.Client(30_000);
   client.ftp.verbose = false;
 
@@ -31,7 +34,7 @@ async function createFtpAdapter(cfg) {
     secureOptions: buildSecureOptions(cfg),
   });
 
-  async function list(dir) {
+  async function list(dir: string): Promise<RemoteEntry[]> {
     const entries = await client.list(dir);
     return entries
       .filter((e) => !isHidden(e.name))
@@ -46,7 +49,7 @@ async function createFtpAdapter(cfg) {
 
   return {
     protocol: cfg.protocol,
-    async exists(remotePath) {
+    async exists(remotePath: string): Promise<RemoteKind> {
       const parent = posix.dirname(remotePath);
       const name = posix.basename(remotePath);
       try {
@@ -59,27 +62,27 @@ async function createFtpAdapter(cfg) {
       }
     },
     list,
-    async download(remotePath, localPath) {
+    async download(remotePath: string, localPath: string): Promise<void> {
       await client.downloadTo(localPath, remotePath);
     },
-    async upload(localPath, remotePath) {
+    async upload(localPath: string, remotePath: string): Promise<void> {
       await client.uploadFrom(localPath, remotePath);
     },
-    async ensureDir(dir) {
+    async ensureDir(dir: string): Promise<void> {
       await client.ensureDir(dir);
       // ensureDir deja el servidor dentro de la carpeta; volvemos a la raíz
       // para que las rutas absolutas siguientes no se dupliquen.
       await client.cd('/');
     },
-    async end() {
+    async end(): Promise<void> {
       client.close();
     },
   };
 }
 
-async function createSftpAdapter(cfg) {
+async function createSftpAdapter(cfg: Config): Promise<TransferClient> {
   const sftp = new SftpClient();
-  const options = { host: cfg.host, port: cfg.port, username: cfg.username };
+  const options: SftpConnectConfig = { host: cfg.host, port: cfg.port, username: cfg.username };
 
   if (cfg.privateKeyPath) {
     options.privateKey = fs.readFileSync(cfg.privateKeyPath);
@@ -89,7 +92,7 @@ async function createSftpAdapter(cfg) {
 
   await sftp.connect(options);
 
-  async function list(dir) {
+  async function list(dir: string): Promise<RemoteEntry[]> {
     const entries = await sftp.list(dir);
     return entries
       .filter((e) => !isHidden(e.name))
@@ -104,25 +107,34 @@ async function createSftpAdapter(cfg) {
 
   return {
     protocol: 'sftp',
-    exists: (remotePath) => sftp.exists(remotePath),
+    exists: (remotePath: string) => sftp.exists(remotePath),
     list,
-    download: (remotePath, localPath) => sftp.fastGet(remotePath, localPath),
-    upload: (localPath, remotePath) => sftp.fastPut(localPath, remotePath),
-    ensureDir: (dir) => sftp.mkdir(dir, true),
-    end: () => sftp.end(),
+    download: async (remotePath: string, localPath: string) => {
+      await sftp.fastGet(remotePath, localPath);
+    },
+    upload: async (localPath: string, remotePath: string) => {
+      await sftp.fastPut(localPath, remotePath);
+    },
+    ensureDir: async (dir: string) => {
+      await sftp.mkdir(dir, true);
+    },
+    end: async () => {
+      await sftp.end();
+    },
   };
 }
 
-export async function connect(cfg) {
+export async function connect(cfg: Config): Promise<TransferClient> {
   try {
     return cfg.protocol === 'sftp'
       ? await createSftpAdapter(cfg)
       : await createFtpAdapter(cfg);
   } catch (err) {
     const prefijo = cfg.envName.toUpperCase();
+    const mensaje = mensajeDeError(err);
     const esProblemaDeCertificado =
       cfg.protocol === 'ftps' &&
-      /certificate|self.signed|unable to (verify|get local issuer)/i.test(err.message);
+      /certificate|self.signed|unable to (verify|get local issuer)/i.test(mensaje);
 
     const extra = esProblemaDeCertificado
       ? '\nNode does not recognise who signed the server certificate. Two ways out, best first:' +
@@ -131,16 +143,20 @@ export async function connect(cfg) {
       : '';
 
     throw new Error(
-      `Could not connect to ${cfg.host}:${cfg.port} over ${cfg.protocol.toUpperCase()}: ${err.message}${extra}`,
+      `Could not connect to ${cfg.host}:${cfg.port} over ${cfg.protocol.toUpperCase()}: ${mensaje}${extra}`,
     );
   }
 }
 
 // Recorre el árbol remoto y devuelve todos los archivos con tamaño y fecha.
-export async function listTree(client, remoteDir, ignore = []) {
-  const files = [];
+export async function listTree(
+  client: TransferClient,
+  remoteDir: string,
+  ignore: string[] = [],
+): Promise<RemoteFile[]> {
+  const files: RemoteFile[] = [];
 
-  async function walk(dir, relBase) {
+  async function walk(dir: string, relBase: string): Promise<void> {
     const entries = await client.list(dir);
     for (const entry of entries) {
       if (ignore.includes(entry.name)) continue;
