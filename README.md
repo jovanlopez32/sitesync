@@ -45,7 +45,7 @@ one a brand-new site defaults to.
 | Command | What it does |
 |---|---|
 | `init <site>` | Downloads the site into `sites/<environment>/<site>`. If it is already there it stops and points at `pull`, so a download never silently overwrites your work. |
-| `dev <site>` | Serves the local copy (default `http://localhost:3000`), opens it in Chrome, and shows your changes as you save. Markup, styles and images are patched into the page in place, without reloading it; only a change that needs one (a `.js` file, a deleted page) reloads, and even then the scroll position is kept. Nothing is ever uploaded: towards the server `dev` is read-only. |
+| `dev <site>` | Serves the local copy (default `http://127.0.0.1:3000`), opens it in Chrome, and shows your changes as you save. Markup, styles and images are patched into the page in place, without reloading it; only a change that needs one (a `.js` file, a deleted page) reloads, and even then the scroll position is kept. Nothing is ever uploaded: towards the server `dev` is read-only. |
 | `upload <site>` | Uploads the files you edited: everything that changed since the last sync, new files and folders included, and nothing that is generated. When `.less` files are going up it compiles them first as a check and refuses to upload if they do not compile. Uploading to `live` always asks for confirmation. |
 | `pull <site>` | Compares the site against the server, lists what changed there, and downloads it after a Y/n. `--check` only reports. |
 | `status [site]` | Lists the sites you have downloaded, whether the shared platform LESS is there, and how each environment is configured. |
@@ -53,7 +53,7 @@ one a brand-new site defaults to.
 
 ## Installation
 
-Requires Node.js 18 or later.
+Requires Node.js 22.18 or later.
 
 ```powershell
 cd sitesync
@@ -61,18 +61,15 @@ npm install
 copy .env.example .env
 ```
 
-The tool is written in TypeScript and runs **without a build step**: Node 22.18+
-strips the types itself, so `npm run dev`, `npm run pull` and the rest execute
-`src/*.ts` directly. Editing the source changes what runs on the next command,
-with nothing to compile in between.
+The tool is written in TypeScript and runs **without a build step**: Node strips
+the types itself, so the global `sitesync` command and `npm run dev`,
+`npm run pull` and the rest all execute `src/*.ts` directly. Whatever you just
+edited is what runs on the next command, with nothing to compile in between and
+nothing to refresh afterwards.
 
 `npm run dev` goes one further and runs under `node --watch`: change any file in
 `src/` and the dev server restarts itself on the same port, so a change to
 sitesync is live as soon as you save it.
-
-The global `sitesync` command runs `src/cli.ts` directly, so it is always the
-code you just edited: there is no build step to remember and nothing to refresh
-after a change. That needs Node 22.18 or newer, which is what `engines` asks for.
 
 `npm run build` compiles `dist/` and is only there in case this is ever
 published to a registry, where shipping sources is not the done thing. Nothing
@@ -240,7 +237,7 @@ Only the files it actually downloads are re-recorded in the manifest, so a file 
 - **pull** lists the files the server changed, marks the ones you also edited locally, and downloads only what you accept. It re-records just those files, so pending local edits stay pending for `upload`.
 - **dev** answers the ASP calls that only a server could run with the simulator endpoints (`SITESYNC_ENDPOINTS_URL`): `txtRetriever("page","key")` with `snippet-html.asp`, `RenderFeatured(...)` with `inventory-json.asp` (rebuilding the carousel markup the server emits so the site's own CSS styles it), and `GetSlideShowResponsive("name")` with `slideshow-html.asp`. Relative paths inside a fragment are left alone when the data comes from the site being previewed, so local images win, and made absolute when it comes from another site, where those paths do not exist locally. It also injects the empty `.dvSIZECONTROL` and `.device-*` divs the platform measures the viewport with, which come from the undownloaded `/src` includes; without them the carousel builds slides of one card instead of four. Responses are cached for a minute and nothing is written to the local folder.
 - **dev** also falls back to the published site (`SITESYNC_PREVIEW_URL`) for anything the local folder cannot answer: the shared `/src` assets, CDN images, and the `*-json.asp` / `*-html.asp` endpoints, which need the database. A local file always wins, so your edits are what you see; an `.asp` requested by `fetch` is always proxied, because only the real server can run it. The request carries no cookies or session, just `Accept`.
-- **dev** compiles `less/custom.less` with Less 4 at startup and again on every `.less` save, then tells the browser to swap its own stylesheets: the new sheet is inserted next to the old one and the old one is removed once the new one has loaded, so there is no unstyled flash and the scroll position survives. A save announces itself to the page immediately (a badge, ~0.4 s) and the new CSS lands 2 to 3.5 s later, which is what a full platform compile costs here. The result is written to the internal `.sitesync-preview.css` and served where the page asks for `/styles/styles.css`; the site's own `styles/styles.css` is never written, so a dev session leaves nothing to upload. The result is written to the site's own `styles/styles.css`, the file the server serves, so what you build locally is what `upload` sends. Compilation uses `math: 'always'`, because the platform divides with `/` outside parentheses and will not compile under Less 4's default. A compile error is reported in the console and in an overlay at the bottom of the page, and the previous CSS stays in place.
+- **dev** compiles `less/custom.less` with Less 4 at startup and again on every `.less` save, then tells the browser to swap its own stylesheets: the new sheet is inserted next to the old one and the old one is removed once the new one has loaded, so there is no unstyled flash and the scroll position survives. A save announces itself to the page immediately (a badge) and the new CSS lands about 1.2 s later, which is what a full platform compile costs here. There is little left to win: 1.08 s of that is `less.render` itself, and turning minification off changes nothing measurable. The result is written to the internal `.sitesync-preview.css` and served where the page asks for `/styles/styles.css`; the site's own `styles/styles.css` is never written, so a dev session leaves nothing to upload. Compilation uses `math: 'always'`, because the platform divides with `/` outside parentheses and will not compile under Less 4's default. A compile error is reported in the console and in an overlay at the bottom of the page, and the previous CSS stays in place.
 - **dev** serves the local folder over HTTP and watches it for changes. A small
   script injected into each HTML page listens to a Server-Sent Events stream and
   applies the change in place: a `.css` save swaps the stylesheet links, an image
@@ -285,14 +282,18 @@ Only the files it actually downloads are re-recorded in the manifest, so a file 
 npm test
 ```
 
-115 tests on `node:test`, no server and no `.env` needed: they set their own
+132 tests on `node:test`, no server and no `.env` needed: they set their own
 environment variables and work in temporary folders. They cover the pure logic
 (environment and site-name resolution, hashing and change detection, include
 resolution and `<% %>` stripping, the endpoint shims, the CA bundle) and two
 things that are easier to get wrong than to read: the LESS compiler, which runs
 in a forked process and talks over IPC, and the dev server itself, which is
 started on a throwaway site and driven over HTTP — including a real save that
-travels through the watcher, the compiler and the live-reload stream.
+travels through the watcher, the compiler and the live-reload stream, and the
+in-place patching: that a page save asks for a patch rather than a reload, that
+editor temp files ask for nothing at all, and that the injected client script
+still parses, since it is one IIFE and a syntax error in it kills every live
+update in silence.
 
 What tests cannot cover is the server: `init`, `pull`, `upload` and `platform`
 need FTPS credentials, so they are exercised by hand against a stage site.
@@ -322,7 +323,7 @@ sitesync/
 │   └── upload.ts       # upload command
 ├── tests/              # node:test suites, run with npm test
 ├── dist/               # only for a hypothetical npm publish; nothing uses it day to day (git-ignored)
-├── tsconfig.json
+├── tsconfig.json       # strict; tsconfig.test.json extends it for the suites
 ├── .env.example
 └── README.md
 ```

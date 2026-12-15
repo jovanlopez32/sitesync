@@ -17,7 +17,7 @@ Site: stage/fedtraining3   (stage (testing))
 
 ## 0. Instalar (una sola vez)
 
-Hace falta **Node.js 18 o más nuevo**:
+Hace falta **Node.js 22.18 o más nuevo**:
 
 ```powershell
 node -v
@@ -29,11 +29,14 @@ Ya con eso, parado dentro de la carpeta del proyecto:
 npm install
 ```
 
-La herramienta esta escrita en TypeScript y corre **sin compilar**: Node le quita
-los tipos solo, asi que `npm run dev`, `npm run pull` y los demas ejecutan
-`src/*.ts` directo. Cambiar el codigo cambia lo que corre, sin paso intermedio.
+La herramienta está escrita en TypeScript y corre **sin compilar**: Node le quita
+los tipos solo, así que tanto el comando `sitesync` como `npm run dev`,
+`npm run pull` y los demás ejecutan `src/*.ts` directo. Lo que acabas de editar
+es lo que corre en el comando siguiente, sin paso intermedio y sin nada que
+refrescar después.
 
-`npm run build` solo hace falta para `npm link`, que necesita un `.js` de verdad.
+`npm run build` no hace falta para nada del día a día: compila `dist/`, que solo
+serviría si esto se publicara algún día en un registro.
 
 ```powershell
 copy .env.example .env
@@ -132,7 +135,7 @@ Error: fedtraining3 is already downloaded in ...\sites\stage\fedtraining3
 sitesync dev fedtraining3
 ```
 
-Levanta `http://localhost:3000` y **abre Chrome solo**. Guardas un archivo y el
+Levanta `http://127.0.0.1:3000` y **abre Chrome solo**. Guardas un archivo y el
 cambio aparece en la página **sin recargarla**: el markup se parchea en sitio, el
 CSS se cambia sin tocar el resto, y una imagen se sustituye sola. Medido en el
 navegador: **de 24 a 33 ms** desde que guardas hasta que lo ves. No pierdes el
